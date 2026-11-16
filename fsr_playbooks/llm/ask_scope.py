@@ -159,22 +159,33 @@ def current_scope() -> str | None:
     return getattr(session_state.current(), "ask_scope", None)
 
 
-def bind_scope(scope: str | None) -> Any:
-    """Install the turn's scope; returns a token for `reset_scope`."""
+def bind_scope(scope: str | None, language: str | None = None) -> Any:
+    """Install the turn's scope and declared reply language; returns a token
+    for `reset_scope`."""
     from . import session_state
-    return session_state.update(ask_scope=scope if scope in SCOPES else None)
+    return session_state.update(
+        ask_scope=scope if scope in SCOPES else None,
+        reply_language=language if isinstance(language, str) and language.strip()
+        else None)
+
+
+def current_language() -> str | None:
+    """The reply language the turn declared, None when it declared none."""
+    from . import session_state
+    return getattr(session_state.current(), "reply_language", None)
 
 
 def reset_scope(token: Any) -> None:
     from . import session_state
-    session_state.reset_or(token, ask_scope=None)
+    session_state.reset_or(token, ask_scope=None, reply_language=None)
 
 
 _DECLARE_SYSTEM = (
     "You label the scope of one request made to a security operations "
     "assistant, so its effort matches the ask. The request may be written in "
     "any language. Reply with JSON only: "
-    '{"scope": "<one of the five>", "reason": "<under 12 words>"}\n'
+    '{"scope": "<one of the five>", "reason": "<under 12 words>", '
+    '"language": "<the language the request is written in, named in English>"}\n'
     "answer: the fact asked for is a field of the record in hand (its field "
     "names are listed), or a short explanation of what the record says. No "
     "tool is needed.\n"
@@ -209,6 +220,19 @@ _DECLARE_SYSTEM = (
     "investigate.")
 
 
+def _parse_language(said: str) -> str | None:
+    """The reply language the declaration named, as the model wrote it."""
+    import json
+    m = re.search(r"\{.*\}", said or "", re.S)
+    if m:
+        try:
+            lang = str(json.loads(m.group(0)).get("language") or "").strip()
+        except Exception:  # noqa: BLE001
+            return None
+        return lang[:40] or None
+    return None
+
+
 def _parse_declared(said: str) -> tuple[str | None, str]:
     import json
     m = re.search(r"\{.*\}", said, re.S)
@@ -224,11 +248,11 @@ def _parse_declared(said: str) -> tuple[str | None, str]:
     return (bare, "") if bare in SCOPES else (None, "")
 
 
-async def declare_scope(provider: Any, text: str, *, intent: str = "triage",
-                        record: str = "", timeout: float = 20.0
-                        ) -> tuple[str | None, str]:
-    """The model declares the scope of a typed ask: one cheap round, no tools.
-    (None, "") on any failure or an unrecognised reply."""
+async def declare_turn(provider: Any, text: str, *, intent: str = "triage",
+                       record: str = "", timeout: float = 20.0
+                       ) -> tuple[str | None, str, str | None]:
+    """The model declares the scope AND the reply language of a typed ask in
+    one cheap round, no tools. (None, "", None) on any failure."""
     from .provider import Message, TextEvent
 
     async def _go() -> str:
@@ -247,8 +271,18 @@ async def declare_scope(provider: Any, text: str, *, intent: str = "triage",
     try:
         said = await asyncio.wait_for(_go(), timeout)
     except Exception:  # noqa: BLE001 - scope is an optimisation, never a failure
-        return None, ""
-    return _parse_declared(said)
+        return None, "", None
+    sc, reason = _parse_declared(said)
+    return sc, reason, _parse_language(said)
+
+
+async def declare_scope(provider: Any, text: str, *, intent: str = "triage",
+                        record: str = "", timeout: float = 20.0
+                        ) -> tuple[str | None, str]:
+    """`declare_turn` without the language: (scope, reason)."""
+    sc, reason, _ = await declare_turn(provider, text, intent=intent,
+                                       record=record, timeout=timeout)
+    return sc, reason
 
 
 async def resolve_scope(provider: Any, text: Any, *, intent: str = "triage",
@@ -264,11 +298,22 @@ async def resolve_scope(provider: Any, text: Any, *, intent: str = "triage",
     return (sc, "declared", reason) if sc else (None, "default", "")
 
 
+async def resolve_turn(provider: Any, text: Any, *, intent: str = "triage",
+                       quick_action: Any = None, record: str = ""
+                       ) -> tuple[str | None, str, str, str | None]:
+    """`resolve_scope` plus the reply language the same call declared."""
+    if quick_action or not isinstance(text, str) or not text.strip():
+        return None, "default", "", None
+    sc, reason, lang = await declare_turn(provider, text.strip(), intent=intent,
+                                          record=record)
+    return (sc, "declared", reason, lang) if sc else (None, "default", "", lang)
+
+
 WRAPUP_DIRECTIVE = (
     "Answer the analyst's question now, in a few plain sentences, from what "
     "you have read. Name the evidence behind it. No tools. Quote exact "
     "values. " + REPLY_LANGUAGE_NOTE)
 
 __all__ = ["ANSWER", "INVESTIGATE", "ACT", "BUILD", "SCOPES",
-           "ANSWER_MAX_TOOL_CALLS", "LOOKUP", "NARROW", "LOOKUP_MAX_TOOL_CALLS", "max_tool_calls", "answer_refusal",            "declare_scope", "resolve_scope", "current_scope", "bind_scope", "reset_scope",
+           "ANSWER_MAX_TOOL_CALLS", "LOOKUP", "NARROW", "LOOKUP_MAX_TOOL_CALLS", "max_tool_calls", "answer_refusal",            "declare_scope", "declare_turn", "resolve_scope", "resolve_turn", "current_language", "current_scope", "bind_scope", "reset_scope",
            "WRAPUP_DIRECTIVE", "REPLY_LANGUAGE_NOTE", "language_note", "ESCALATION_OPTIONS", "escalation_directive", "budget_note", "cap_refusal"]

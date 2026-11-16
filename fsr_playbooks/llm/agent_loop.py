@@ -33,6 +33,7 @@ from typing import Any, Protocol
 from . import _throttle
 from . import approvals as _approvals
 from . import ask_scope as _ask_scope
+from . import language_rewrite as _language_rewrite
 from . import redaction as _redaction
 from ._loop_helpers import (
     DEFAULT_MAX_OUTPUT_TOKENS,
@@ -634,6 +635,9 @@ async def run_loop(
             rnd = None
             fence = FenceHold()
             streamed_any = False
+            _held_notes: list[str] = []
+            _repair_language = _language_rewrite.needs_repair(
+                _ask_scope.current_language())
             try:
                 async for kind, payload in drain_with_idle_timeout(
                         w.stream_round(), timeout=STREAM_TIMEOUT_SECS):
@@ -641,7 +645,10 @@ async def run_loop(
                         streamed_any = True
                         shown = fence.feed(payload)   # live delta, before any fence
                         if shown:
-                            yield TextEvent(text=shown)
+                            if _repair_language:
+                                _held_notes.append(shown)   # judged at round end
+                            else:
+                                yield TextEvent(text=shown)
                     elif kind == "tool_start":
                         # A tool block has started: the chip goes out now (C4).
                         # Counts as streamed, so a retry cannot repeat it.
@@ -684,6 +691,16 @@ async def run_loop(
                 yield ErrorEvent(message=msg)
                 return
         assert rnd is not None
+        if _held_notes:
+            # A non-English ask: the notes of this round were held, and the
+            # model judges whether they are in the analyst's language.
+            _note = "".join(_held_notes)
+            _fixed = await _language_rewrite.rewrite_text(
+                provider, _note, _ask_scope.current_language() or "",
+                latest_user_text(messages))
+            if _fixed != _note:
+                record_guard_fire("turn.language_rewrite")
+            yield TextEvent(text=_fixed)
         held = fence.finish()   # the round's undelivered tail, from its first fence
         w.append_assistant(rnd)
         dropped_calls = rnd.dropped_calls

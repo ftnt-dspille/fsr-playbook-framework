@@ -63,6 +63,9 @@ class SessionState:
     #: The turn's ask scope (llm.ask_scope): "answer" narrows the turn to a
     #: lookup and a reply. None leaves the turn unscoped.
     ask_scope: str | None = None
+    #: The reply language the turn declared (llm.ask_scope); a language other
+    #: than English turns on the off-language narration repair.
+    reply_language: str | None = None
 
 
 _STATE: ContextVar[SessionState] = ContextVar("_session_state", default=SessionState())

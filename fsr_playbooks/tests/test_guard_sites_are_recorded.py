@@ -495,6 +495,17 @@ def _fire_answer_scope_wrapup(mp):
                             _Final([_say("")]), _Final([_say("the answer")])])
 
 
+def _fire_language_rewrite(mp):
+    from fsr_playbooks.llm import ask_scope
+    token = ask_scope.bind_scope("answer", "French")
+    try:   # the note, the model's rewrite of it, the answer, its KEEP
+        _loop(mp, [_Final([_say("I will check it."), _use("c", "get_record", {})]),
+                   _Final([_say("Je verifie.")]), _Final([_say("La reponse.")]),
+                   _Final([_say("KEEP")])])
+    finally:
+        ask_scope.reset_scope(token)
+
+
 def _fire_tools_invalid_args(_mp):
     tools.dispatch("run_op", {})
 
@@ -533,6 +544,7 @@ DRIVERS = {
     "tools.answer_scope": _fire_tools_answer_scope,
     "dispatch.answer_scope": _fire_dispatch_answer_scope,
     "turn.answer_scope_wrapup": _fire_answer_scope_wrapup,
+    "turn.language_rewrite": _fire_language_rewrite,
     "turn.self_repair": _fire_self_repair,
     "turn.fence_neutralised": _fire_fence_neutralised,
     "turn.terminal_fence_verified": _fire_terminal_fence_verified,
