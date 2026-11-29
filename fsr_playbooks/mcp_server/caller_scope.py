@@ -22,6 +22,7 @@ _CALLER: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "fsr_caller_uuid", default=None)
 
 _TTL_S = 60.0
+_MAX_PAGES = 200
 _TEAMS_CACHE: dict[str, tuple[float, frozenset[str]]] = {}
 _CONFIG_TEAMS: dict[str, Any] = {"ts": 0.0, "by_id": None}
 
@@ -78,18 +79,26 @@ def _config_teams(client) -> dict[str, frozenset[str]] | None:
             and time.time() - _CONFIG_TEAMS["ts"] < _TTL_S):
         return _CONFIG_TEAMS["by_id"]
     try:
-        r = client.session.get(
-            client.base_url + "/api/integration/configuration/?format=json&limit=1000",
-            verify=client.verify_ssl)
-        if getattr(r, "status_code", 0) != 200:
-            return None
-        body = r.json()
-        items = body.get("data", body.get("results")) if isinstance(body, dict) else body
-        by_id = {}
-        for it in items or []:
-            if isinstance(it, dict) and it.get("config_id"):
-                by_id[str(it["config_id"])] = frozenset(
-                    _uuid(t) for t in (it.get("teams") or []))
+        by_id: dict[str, frozenset[str]] = {}
+        page = 1
+        # The listing ignores limit and is paginated (itemsPerPage rows); a
+        # single GET would hide every config past page 1 (fail closed).
+        while page and page <= _MAX_PAGES:
+            r = client.session.get(
+                client.base_url
+                + f"/api/integration/configuration/?format=json&page={page}",
+                verify=client.verify_ssl)
+            if getattr(r, "status_code", 0) != 200:
+                return None
+            body = r.json()
+            items = (body.get("data", body.get("results"))
+                     if isinstance(body, dict) else body)
+            for it in items or []:
+                if isinstance(it, dict) and it.get("config_id"):
+                    by_id[str(it["config_id"])] = frozenset(
+                        _uuid(t) for t in (it.get("teams") or []))
+            nxt = body.get("nextPage") if isinstance(body, dict) else None
+            page = page + 1 if nxt else 0
     except Exception:  # noqa: BLE001
         return None
     _CONFIG_TEAMS.update(ts=time.time(), by_id=by_id)
