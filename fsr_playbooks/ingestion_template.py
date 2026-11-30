@@ -373,8 +373,13 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                  "last_pull_time": "{% if vars.request.env_setup or not vars.steps.Get_Macro_Value.data['hydra:member'] "
                                    "or vars.steps.Get_Macro_Value.data['hydra:member'][0].value == '0' %}{% else %}"
                                    "{{ vars.steps.Get_Macro_Value.data['hydra:member'][0].value }}{% endif %}",
-                 "window_from": "{% if vars.last_pull_time %}{{ vars.last_pull_time }}{% else %}"
-                                f"{{{{ arrow.utcnow().shift(days=-(vars.backfill_days|int)).format('{spec.time_format}') }}}}{{% endif %}}",
+                 # Read the macro lookup directly: a set_variable step's sibling vars (last_pull_time)
+                 # are not visible to each other in the same step, so reading them here fell back to
+                 # the backfill on every run.
+                 "window_from": "{% if vars.request.env_setup or not vars.steps.Get_Macro_Value.data['hydra:member'] "
+                                "or vars.steps.Get_Macro_Value.data['hydra:member'][0].value == '0' %}"
+                                f"{{{{ arrow.utcnow().shift(days=-(vars.backfill_days|int)).format('{spec.time_format}') }}}}"
+                                "{% else %}{{ vars.steps.Get_Macro_Value.data['hydra:member'][0].value }}{% endif %}",
              }, "next": "Fetch"},
             utils("Fetch", "api_call", rest_params(spec.page_start),
                   comment=f"STAND-IN for the {lbl} connector: Utilities > Make REST API Call. "
