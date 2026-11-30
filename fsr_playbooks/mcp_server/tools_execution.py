@@ -1435,10 +1435,45 @@ def _truncate_generic(obj: Any, depth: int = 0) -> Any:
     return obj
 
 
+def _fortiedr_collector_utc(cn: str, op: str, data: Any) -> Any:
+    """A raw FortiEDR ``get_collector_list`` reports ``lastSeenTime`` in the
+    console's local timezone with no offset field, so a Running collector that
+    checked in a minute ago looks hours stale. The offset is self-contained in
+    this very payload (a Running collector heartbeats within minutes of now), so
+    convert the collector times to UTC in place, shape unchanged. Idempotent:
+    an already-UTC ``...Z`` value does not match the console format and is left
+    alone, so edr_host's own conversion is never doubled. Event ops carry no
+    heartbeat, so their windowing stays edr_host's job (it reads the offset off
+    the collector roster); this only rescues the raw collector path."""
+    if "fortiedr" not in cn or "get_collector_list" not in op.lower():
+        return data
+    from datetime import datetime, timezone
+
+    from fsr_playbooks.mcp_server import tools_edr as _te
+    rows = [r for r in (data if isinstance(data, list) else _te._rows(data))
+            if isinstance(r, dict)]
+    if not rows:
+        return data
+    off = _te._console_offset(rows, datetime.now(timezone.utc))
+    if off is None:
+        return data
+    conv = {id(r): _te._utc_times(r, off) for r in rows}
+    if isinstance(data, list):
+        return [conv.get(id(r), r) for r in data]
+    out = dict(data)
+    for key in ("data", "collectors", "results", "samples"):
+        if isinstance(out.get(key), list):
+            out[key] = [conv.get(id(r), r) if isinstance(r, dict) else r
+                        for r in out[key]]
+            break
+    return out
+
+
 def _summarize_op_output(connector: str, op: str,
                          data: Any) -> tuple[Any, bool]:
     """Return (summarized_data, truncated?). Known enrichers are field-pruned;
     anything still over the byte budget is generically truncated."""
+    data = _fortiedr_collector_utc(connector.lower(), op, data)
     pruned = _prune_known_enrichment(connector.lower(), data)
     truncated = pruned is not None
     if pruned is not None:

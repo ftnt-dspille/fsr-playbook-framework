@@ -10,6 +10,7 @@ import pytest
 from fsr_playbooks.mcp_server import _sim_client as sc
 from fsr_playbooks.mcp_server import caller_scope as cs
 from fsr_playbooks.mcp_server import tools_edr as E
+from fsr_playbooks.mcp_server import tools_execution as X
 
 CALLER = "22222222-2222-2222-2222-222222222222"
 
@@ -73,3 +74,20 @@ def test_edr_host_converts_console_local_times_to_utc(monkeypatch):
         assert ev["firstSeen"].endswith("Z") and ev["lastSeen"].endswith("Z")
         assert now - datetime.strptime(
             ev["lastSeen"], "%Y-%m-%dT%H:%M:%SZ") < timedelta(hours=2)
+
+
+def test_raw_get_collector_list_times_are_converted_to_utc():
+    """The raw op path (not edr_host) still hands the agent console-local
+    collector times; the summarizer converts them to UTC in place."""
+    raw = _sim_run("get_collector_list", {})["data"]
+    # The fixture is console-local: parsed as UTC it reads hours stale.
+    local = str(E._rows(raw)[0]["lastSeenTime"])
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    assert now - datetime.strptime(local, "%Y-%m-%d %H:%M:%S") > timedelta(hours=1)
+
+    out, _ = X._summarize_op_output("fortinet-fortiedr", "get_collector_list", raw)
+    seen = datetime.strptime(E._rows(out)[0]["lastSeenTime"], "%Y-%m-%dT%H:%M:%SZ")
+    assert abs(now - seen) < timedelta(minutes=10)
+    # Idempotent: a second pass over already-UTC rows is a no-op.
+    again, _ = X._summarize_op_output("fortinet-fortiedr", "get_collector_list", out)
+    assert E._rows(again)[0]["lastSeenTime"] == E._rows(out)[0]["lastSeenTime"]
