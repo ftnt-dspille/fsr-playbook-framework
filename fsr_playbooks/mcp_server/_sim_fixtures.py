@@ -64,6 +64,47 @@ def connector_rows() -> list[dict[str, Any]]:
     return rows
 
 
+#: Rows per page of the configuration listing, as the appliance serves it.
+CONFIG_PAGE_SIZE = 30
+#: A team-owned configuration (not agent-usable by a caller outside that team).
+PRIVATE_TEAM = "99999999-9999-9999-9999-999999999999"
+
+
+def config_rows() -> list[dict[str, Any]]:
+    """Every configuration on the simulated box, as /api/integration/
+    configuration/ lists them: ``config_id``, ``name``, ``connector``, ``teams``.
+
+    More than one page long (30 rows) on purpose: the real listing is paginated
+    and ignores ``limit``, so a reader that stops at page 1 hides every config
+    past it. A public ServiceNow config and a team-owned one sit on page 2.
+    """
+    rows = [{"config_id": f"sim-{n}", "name": "simulation", "connector": n,
+             "teams": []} for n in _ROSTER]
+    rows += [{"config_id": f"sim-filler-{i:02d}", "name": f"filler-{i:02d}",
+              "connector": "cyops_utilities", "teams": []}
+             for i in range(CONFIG_PAGE_SIZE + 4 - len(rows))]
+    rows.append({"config_id": "sim-servicenow-mock", "name": "mock-snow",
+                 "connector": "servicenow", "teams": []})
+    rows.append({"config_id": "sim-servicenow-private", "name": "private-snow",
+                 "connector": "servicenow",
+                 "teams": [f"/api/3/teams/{PRIVATE_TEAM}"]})
+    rows += [{"config_id": f"sim-tail-{i}", "name": f"tail-{i}",
+              "connector": "cyops_utilities", "teams": []} for i in range(4)]
+    return rows
+
+
+def config_page(page: int) -> dict[str, Any]:
+    """One page of the configuration listing, in the live envelope."""
+    rows = config_rows()
+    total, size = len(rows), CONFIG_PAGE_SIZE
+    page = max(1, int(page))
+    last = -(-total // size)
+    return {"status": "Success", "totalItems": total, "itemsPerPage": size,
+            "nextPage": page + 1 if page < last else None,
+            "previousPage": page - 1 if page > 1 else None,
+            "data": rows[(page - 1) * size: page * size]}
+
+
 def connector_from_healthcheck_path(path: str) -> str:
     """Extract the connector name from a healthcheck URL.
 
@@ -494,6 +535,35 @@ def _siem_execute_api_request(params: dict) -> Any:
     return _generic("fortinet-fortisiem", "execute_api_request", params or {})
 
 
+#: The simulated FortiEDR console sits this far from UTC. FortiEDR reports
+#: event and collector times in the console's local zone with no offset field.
+EDR_CONSOLE_OFFSET_H = -6
+
+
+def _edr_local(minutes_ago: int = 0) -> str:
+    from datetime import datetime, timedelta, timezone
+    t = (datetime.now(timezone.utc).replace(tzinfo=None)
+         + timedelta(hours=EDR_CONSOLE_OFFSET_H, minutes=-minutes_ago))
+    return t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _edr_collectors(params: dict) -> Any:
+    return [{"id": 1, "name": "ubuntu", "ipAddress": "198.51.100.77",
+             "state": "Running", "lastSeenTime": _edr_local(3),
+             "operatingSystem": "Ubuntu 22.04", "osFamily": "Linux",
+             "collectorGroupName": "Servers", "organization": "Default",
+             "version": "5.2.0"}]
+
+
+def _edr_events(params: dict) -> Any:
+    return [{"eventId": 1001, "device": "ubuntu", "firstSeen": _edr_local(90),
+             "lastSeen": _edr_local(60), "action": "Block",
+             "rules": ["Malicious File Execution"], "severity": "High"},
+            {"eventId": 1002, "device": "ubuntu", "firstSeen": _edr_local(30),
+             "lastSeen": _edr_local(20), "action": "Log",
+             "rules": ["Suspicious Script"], "severity": "Medium"}]
+
+
 _EXECUTE: dict[tuple[str, str], Callable[[dict], Any]] = {
     ("fortinet-fortisiem", "get_ip_context"): _siem_ip_context,
     ("fortinet-fortisiem", "get_host_context"): _siem_host_context,
@@ -510,6 +580,8 @@ _EXECUTE: dict[tuple[str, str], Callable[[dict], Any]] = {
     ("fortinet-fortimanager-json-rpc", "json_rpc_get"): _fmg_json_rpc_get,
     ("fortinet-fortianalyzer", "start_and_fetch_bulk_device_logs"):
         _faz_device_logs,
+    ("fortinet-fortiedr", "get_collector_list"): _edr_collectors,
+    ("fortinet-fortiedr", "get_event_list_extended"): _edr_events,
 }
 
 

@@ -95,6 +95,12 @@ def _route_status(method: str, url: str, body: Any) -> tuple[int, Any]:
         # path: /api/integration/connectors/healthcheck/<connector>/<version>/
         name = _sim_fixtures.connector_from_healthcheck_path(path)
         return 200, _sim_fixtures.healthcheck(name)
+    if "integration/configuration" in path:
+        # Paginated like the appliance: itemsPerPage rows, `?page=N`, and an
+        # envelope whose `nextPage` the reader must follow.
+        import re
+        m = re.search(r"[?&]page=(\d+)", path)
+        return 200, _sim_fixtures.config_page(int(m.group(1)) if m else 1)
     if "integration/execute" in path:
         b = body or {}
         return 200, {"data": _sim_fixtures.execute(
