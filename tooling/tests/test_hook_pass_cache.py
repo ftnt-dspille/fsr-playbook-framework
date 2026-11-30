@@ -11,6 +11,10 @@ from pathlib import Path
 
 import pytest
 
+# Subprocess-bound (spins up git repos, runs the hook): off the per-commit
+# subset, run at pre-push and in CI. See pytest.ini `integration`.
+pytestmark = pytest.mark.integration
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "hook_pass_cache.sh"
 
 

@@ -93,7 +93,13 @@ repos:
         # is skipped when the pushed commit's tree already passed this exact
         # suite at commit, and runs as before for anything else (--no-verify
         # commits, a dirty or untracked-file commit, a different tree).
-        entry: scripts/hook_pass_cache.sh pytest-fast -- bash -c '.venv/bin/python -m pytest fsr_playbooks/tests -m "not slow and not live" -q && .venv/bin/python -m pytest tooling/tests -m "not slow and not live" -q'
+        # -n auto (pytest-xdist, from `make sync`) runs the 6000+ unit tests in
+        # parallel; absent, NW is empty and it runs serial (an old venv still
+        # works, just slower). `not integration` drops the subprocess-bound
+        # git/hook/eval tests to the pre-push pytest-integration hook below; a
+        # run() that treats exit 5 (no tests collected) as success keeps a suite
+        # with none of a marker from failing the chain.
+        entry: scripts/hook_pass_cache.sh pytest-fast -- bash -c 'NW="$(.venv/bin/python -c "import xdist" 2>/dev/null && echo "-n auto")"; run(){ .venv/bin/python -m pytest "$1" -m "not slow and not live and not integration" -q $NW; r=$?; [ "$r" = 5 ] && r=0; return $r; }; run fsr_playbooks/tests && run tooling/tests'
         language: system
         pass_filenames: false
         # Only re-run when something the suite covers actually changed.
@@ -112,3 +118,16 @@ repos:
         # pass cache only skips it for content that already passed.
         # Requires `pre-commit install --hook-type pre-push`.
         stages: [pre-commit, pre-push]
+
+      - id: pytest-integration
+        name: pytest (integration; pre-push only)
+        # The subprocess-bound tests the per-commit subset drops (git repos, hook
+        # runs, the eval harness): ~57s at 20% CPU, so a per-commit tax nobody's
+        # change usually needs. Run them at pre-push (before they can reach main)
+        # and in CI (its "not slow" selects them -- they are integration, not
+        # slow). Same venv/pass-cache/`-n auto`/exit-5 handling as pytest-fast.
+        entry: scripts/hook_pass_cache.sh pytest-integration -- bash -c 'NW="$(.venv/bin/python -c "import xdist" 2>/dev/null && echo "-n auto")"; run(){ .venv/bin/python -m pytest "$1" -m "integration and not live" -q $NW; r=$?; [ "$r" = 5 ] && r=0; return $r; }; run fsr_playbooks/tests && run tooling/tests'
+        language: system
+        pass_filenames: false
+        files: '^(fsr_playbooks/|tooling/|data/schema\.sql|examples/|pytest\.ini|conftest\.py)'
+        stages: [pre-push]

@@ -10,6 +10,12 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
+# Subprocess-bound (builds throwaway git repos, runs release.sh): off the
+# per-commit subset, run at pre-push and in CI. See pytest.ini `integration`.
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_SH = ROOT / "scripts" / "release.sh"
 

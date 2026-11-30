@@ -14,6 +14,12 @@ from __future__ import annotations
 
 import importlib
 
+import pytest
+
+# Compiles the whole eval gold corpus to check the grader (slow): off the
+# per-commit subset, run at pre-push and in CI. See pytest.ini `integration`.
+pytestmark = pytest.mark.integration
+
 ira = importlib.import_module("evals.ir_assertions")
 
 GATED = """

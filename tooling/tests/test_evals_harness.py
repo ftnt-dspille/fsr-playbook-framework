@@ -14,6 +14,10 @@ import sqlite3
 
 import pytest
 
+# Runs the eval matrix (subprocess-bound, slow): off the per-commit subset,
+# run at pre-push and in CI. See pytest.ini `integration`.
+pytestmark = pytest.mark.integration
+
 pytest.importorskip("mcp.server.mcpserver",
                     reason="mcp package not installed")
 

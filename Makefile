@@ -33,9 +33,11 @@ sync: ## create .venv (if missing) and install all editable deps via uv
 	@# Clear a stray VIRTUAL_ENV/conda env so deps land in THIS repo's .venv,
 	@# not whatever venv the caller happened to have active.
 	@# pytest-randomly powers `make tests-random` (the order-dependence gate).
+	@# pytest-xdist powers `-n auto`: the pre-commit pytest hook runs the unit
+	@# subset in parallel (the suite is 6000+ tests; serial was ~150s at commit).
 	# mypy is the `typing` extra. `make verify` and `make mypy-gate` need it, pinned to
 	# the uv.lock version: the ratchet baseline was measured on that mypy, not on a newer one.
-	env -u VIRTUAL_ENV -u CONDA_PREFIX uv pip install -e ../pyfsr -e . -e ./web pytest pytest-randomly requests-mock anyio httpx ruff mypy==2.1.0
+	env -u VIRTUAL_ENV -u CONDA_PREFIX uv pip install -e ../pyfsr -e . -e ./web pytest pytest-randomly pytest-xdist requests-mock anyio httpx ruff mypy==2.1.0
 
 preflight: ## check dev ports are free; print holders if not
 	@for p in $(PORT_BACKEND) $(PORT_FRONTEND); do \
