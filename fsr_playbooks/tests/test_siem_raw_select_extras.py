@@ -49,3 +49,13 @@ def test_without_select_the_digest_is_unchanged(monkeypatch):
     out = T.siem_search(by="raw", value='hostName CONTAIN "build-07"')
     rows = out["events"] if "events" in out else out["results"]
     assert all("procName" not in r and "user" not in r for r in rows)
+
+
+def test_a_model_written_contains_operator_and_raw_message_alias_are_fixed():
+    """The agent wrote `rawMessage CONTAINS "x"`; FortiSIEM wants `rawEventMsg CONTAIN`
+    and answered a nameless HTTP 400, so the model gave up on the search."""
+    clause, renamed = T._canon_attrs('rawMessage CONTAINS "SharpLdapWhoami" AND hostName NOT CONTAINS "x"')
+    assert clause == 'rawEventMsg CONTAIN "SharpLdapWhoami" AND hostName NOT CONTAIN "x"'
+    assert renamed
+    quoted, _ = T._canon_attrs('hostName="a CONTAINS b"')
+    assert quoted == 'hostName="a CONTAINS b"'            # values are never rewritten

@@ -2154,12 +2154,19 @@ _WHERE_FIELD_ALIASES = {
     "srcname": "srcName", "destname": "destName",
     "srcusername": "srcUser", "destusername": "destUser", "dstusername": "destUser",
     "srcuser": "srcUser", "destuser": "destUser",
+    "rawmessage": "rawEventMsg", "rawmsg": "rawEventMsg", "raweventmessage": "rawEventMsg",
+    "rawevent": "rawEventMsg", "processname": "procName", "process": "procName",
 }
+
+# FortiSIEM's text operator is CONTAIN; a model writes the SQL-ish CONTAINS and
+# the engine answers a bare HTTP 400 that names nothing.
+_OP_FIXES = ((re.compile(r"\bNOT\s+CONTAINS\b", re.I), "NOT CONTAIN"),
+             (re.compile(r"\bCONTAINS\b", re.I), "CONTAIN"))
 
 # An attribute in a raw clause: an identifier OUTSIDE quotes, directly followed
 # by a comparison. Values are quoted by convention (`_q`), so they never match.
 _CLAUSE_ATTR_RE = re.compile(
-    r"\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?:!=|>=|<=|=|<|>|\s(?:IN|NOT|CONTAIN|IS|BETWEEN)\b))")
+    r"\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?:!=|>=|<=|=|<|>|\s(?:IN|NOT|CONTAINS?|IS|BETWEEN)\b))")
 
 
 def _canon_attrs(clause: str) -> tuple[str, dict[str, str]]:
@@ -2182,8 +2189,15 @@ def _canon_attrs(clause: str) -> tuple[str, dict[str, str]]:
 
     # Split on double-quoted strings; rewrite only the unquoted segments.
     parts = re.split(r'("(?:[^"\\]|\\.)*")', clause)
-    out = "".join(p if i % 2 else _CLAUSE_ATTR_RE.sub(fix, p)
-                  for i, p in enumerate(parts))
+    def fix_seg(seg: str) -> str:
+        seg = _CLAUSE_ATTR_RE.sub(fix, seg)
+        for rx, repl in _OP_FIXES:
+            if rx.search(seg):
+                renamed[rx.pattern.replace("\\b", "").replace("\\s+", " ")] = repl
+                seg = rx.sub(repl, seg)
+        return seg
+
+    out = "".join(p if i % 2 else fix_seg(p) for i, p in enumerate(parts))
     return out, renamed
 
 
