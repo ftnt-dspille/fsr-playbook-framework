@@ -1158,8 +1158,8 @@ def resume_playbook(run: str = "",
                 return {"ok": False, "code": "bad_decision", "run_pk": run_pk,
                         "message": (f"decision {decision!r} matched no response "
                                     f"option on run {run_pk}")}
-            full = mi.retrieve(form["manual_input_id"], typed=False)
-            full = full if isinstance(full, dict) else {}
+            full = mi.retrieve(form["manual_input_id"])
+            full = full.model_dump(by_alias=True, exclude_unset=True) if hasattr(full, "model_dump") else full
             options = (full.get("response_mapping") or {}).get("options") or []
             chosen = next((o for o in options if o.get("option") == label), None)
             if not chosen or not chosen.get("step_iri"):
