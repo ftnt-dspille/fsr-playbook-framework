@@ -2,17 +2,23 @@
 
 The output is the canonical three-playbook ingestion chain (the shape the
 FortiSIEM v2 / FortiAIGate sample collections use and the ``data-ingest``
-ruleset checks), with the vendor fetch stubbed by the Utilities connector's
-"Make REST API Call" (``cyops_utilities`` / ``api_call``). Swap that one step
-for the real connector action once the connector exists; everything else is
-the finished pattern.
+ruleset checks). By default the vendor fetch is stubbed by the Utilities
+connector's "Make REST API Call" (``cyops_utilities`` / ``api_call``): swap
+that one step for the real connector action once the connector exists; set
+``fetch_connector`` / ``fetch_operation`` (+ ``fetch_params``) on the spec and
+the template emits the real connector Fetch step directly, with
+``fetch_start_fields`` as the wizard's Start form. Everything else is the
+finished pattern.
 
 Playbooks emitted::
 
     >> <Label> > Init Macros   creates the last-pull-time macro if missing
     >  <Label> > Fetch         Start carries the wizard's configuration form,
                                "Configuration" set_variable, macro read,
-                               "Fetch" step (REST stand-in), "Save Result"
+                               "Set Time Configuration" then "Set Window" (a
+                               set_variable step cannot read a var it sets
+                               itself), "Fetch" step (REST stand-in or the
+                               spec's connector operation), "Save Result"
        <Label> > Ingest        env_setup -> Return Sample for the Data Mapping
                                preview; else "Create Record" (bulk upsert keyed
                                on the module's natural key), then advance the
@@ -94,7 +100,8 @@ _DEFAULT_SAMPLE = {
 
 @dataclass
 class IngestionSpec:
-    """Everything the template needs. Only ``slug``, ``label`` and ``url`` are required.
+    """Everything the template needs. ``slug`` and ``label`` are required, plus ``url`` for the
+    REST stand-in (or ``fetch_connector`` + ``fetch_operation`` for a real connector Fetch step).
 
     Jinja in ``url`` / ``query_params`` / ``headers`` / ``body`` may use
     ``vars.window_from`` (watermark, or now minus the backfill on a cold start),
@@ -105,8 +112,9 @@ class IngestionSpec:
     """Connector API name, used as the discovery tag (e.g. ``acme-edr``)."""
     label: str
     """Human name used in playbook names (e.g. ``Acme EDR``)."""
-    url: str
-    """Stand-in REST endpoint for Utilities > Make REST API Call."""
+    url: str | None = None
+    """Stand-in REST endpoint for Utilities > Make REST API Call. Optional once
+    ``fetch_connector`` is set (the template then emits the connector Fetch step)."""
     method: str = "GET"
     query_params: dict[str, str] = field(default_factory=lambda: {
         "since": "{{ vars.window_from }}",
@@ -174,6 +182,27 @@ class IngestionSpec:
     sample_record: dict[str, Any] = field(default_factory=lambda: dict(_DEFAULT_SAMPLE))
     version: str = "1.0.0"
     collection: str | None = None
+    fetch_connector: str | None = None
+    """Connector API name for the Fetch step (e.g. ``microsoft-graph-mail-v2``). When set the
+    template emits a real connector Fetch step and ignores ``url`` / ``method`` /
+    ``query_params`` / ``headers`` / ``body`` (the REST stand-in stays the default so the
+    template can still be rendered before the connector op exists)."""
+    fetch_operation: str | None = None
+    """The connector operation the Fetch step runs (required with ``fetch_connector``)."""
+    fetch_params: dict[str, str] = field(default_factory=dict)
+    """Parameter map for the connector Fetch step. Jinja may use ``vars.window_from``,
+    ``vars.curr_timestamp``, ``vars.max_items`` and every ``fetch_start_fields`` name."""
+    fetch_comment: str | None = None
+    """Step comment for the connector Fetch step (the generated one is generic). Use it for the
+    operation's semantics: what is switched off, what the record contract is."""
+    fetch_description: str | None = None
+    """Fetch playbook description override (the generated one names the connector and operation)."""
+    fetch_start_fields: list[dict[str, Any]] = field(default_factory=list)
+    """Extra Start-form fields the wizard collects for the fetch (a mailbox UPN, a folder).
+    Each dict is a configuration_schema entry (title/name/type/value/tooltip). The template
+    also adds each name to the Fetch's Configuration step (the wizard bakes the analyst's
+    values there -- the workflow engine never reads the Start schema) and carries each name
+    to Save Result, so Ingest can key records on them (e.g. ``<mailbox>:<id>``)."""
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", self.slug):
@@ -191,6 +220,15 @@ class IngestionSpec:
             raise ValueError("page_param needs total_path (where the response reports the total)")
         if self.tenant and self.tenant_field:
             raise ValueError("pass tenant (one fixed tenant) or tenant_field (+ tenant_mapping), not both")
+        if bool(self.fetch_connector) != bool(self.fetch_operation):
+            raise ValueError("fetch_connector and fetch_operation go together")
+        if not self.fetch_connector and not self.url:
+            raise ValueError("url is required for the REST stand-in (or pass fetch_connector/fetch_operation)")
+        if (self.fetch_comment or self.fetch_description) and not self.fetch_connector:
+            raise ValueError("fetch_comment / fetch_description only apply to a fetch_connector Fetch step")
+        if self.fetch_connector and self.page_param:
+            raise ValueError("fetch_connector mode does not model paging yet; "
+                             "use the REST stand-in with page_param, or a connector op that pages itself")
 
 
 class _Literal(str):
@@ -325,11 +363,35 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
             "headers": json.dumps(spec.headers) if spec.headers else "",
             "verify": spec.verify_ssl,
         }.items() if v != ""}
+
+    if spec.fetch_connector:
+        fetch_step: dict[str, Any] = {
+            "name": "Fetch", "type": "connector", "connector": spec.fetch_connector,
+            "operation": spec.fetch_operation, "config": "",
+            "comment": spec.fetch_comment or f"The {lbl} connector's {spec.fetch_operation} operation "
+                                            "over the watermark window; the Start form's fields arrive "
+                                            "as vars (the wizard bakes them into the Configuration step).",
+            "params": dict(spec.fetch_params),
+            "mock_result": _Literal(json.dumps({"data": _mock_body(spec)}, indent=2) + "\n"),
+            "next": "Within Cap",
+        }
+    else:
+        fetch_step = utils("Fetch", "api_call", rest_params(spec.page_start),
+                           comment=f"STAND-IN for the {lbl} connector: Utilities > Make REST API Call. "
+                                   "Replace with the connector's fetch action and keep the step name 'Fetch'."
+                                   + (" This is the FIRST page; it also reports the window's total."
+                                      if spec.page_param else ""),
+                           mock_result=_Literal(json.dumps({"data": _mock_body(spec)}, indent=2) + "\n"),
+                           next="Paging Plan" if spec.page_param else "Within Cap")
     fetch = {
         "name": fetch_name,
-        "description": f"Reads the last-pull-time watermark and fetches {lbl} records since then. "
-                       "STAND-IN: the Fetch step is Utilities > Make REST API Call; replace it with "
-                       f"the {lbl} connector action when one exists and keep the step name.",
+        "description": (spec.fetch_description or
+                        f"Reads the last-pull-time watermark and fetches {lbl} records since then, "
+                        f"through the {spec.fetch_connector} {spec.fetch_operation} operation."
+                        if spec.fetch_connector else
+                        f"Reads the last-pull-time watermark and fetches {lbl} records since then. "
+                        "STAND-IN: the Fetch step is Utilities > Make REST API Call; replace it with "
+                        f"the {lbl} connector action when one exists and keep the step name."),
         "tags": [slug, "fetch", "dataingestion"],
         "is_active": True,
         "steps": [
@@ -342,6 +404,7 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                  "type": "text", "name": "max_items", "value": str(spec.max_items),
                  "tooltip": "Safety cap. A window that reaches it FAILS the run instead of silently "
                             "skipping records; raise it or shorten the schedule rather than let it bind."},
+                *spec.fetch_start_fields,
              ], "next": "Configuration"},
             {"name": "Configuration", "type": "set_variable",
              "comment": "Wizard-editable defaults; the schema field names map 1:1 onto these keys "
@@ -351,6 +414,7 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                  "backfill_days": str(spec.backfill_days),
                  "max_items": str(spec.max_items),
                  mname: f"{stem}LastPullTime_{{{{vars['audit_info']['cyops_playbook_iri'].split('/')[-1].replace('-','_')}}}}",
+                 **{f["name"]: f.get("value", "") for f in spec.fetch_start_fields},
              }, "next": "Get Macro Value"},
             utils("Get Macro Value", "make_cyops_request",
                   {"iri": f"{dv}?format=json&name={{{{vars.{mname}}}}}", "body": "", "method": "GET"},
@@ -373,16 +437,15 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                  "last_pull_time": "{% if vars.request.env_setup or not vars.steps.Get_Macro_Value.data['hydra:member'] "
                                    "or vars.steps.Get_Macro_Value.data['hydra:member'][0].value == '0' %}{% else %}"
                                    "{{ vars.steps.Get_Macro_Value.data['hydra:member'][0].value }}{% endif %}",
-                 "window_from": "{% if vars.last_pull_time %}{{ vars.last_pull_time }}{% else %}"
-                                f"{{{{ arrow.utcnow().shift(days=-(vars.backfill_days|int)).format('{spec.time_format}') }}}}{{% endif %}}",
-             }, "next": "Fetch"},
-            utils("Fetch", "api_call", rest_params(spec.page_start),
-                  comment=f"STAND-IN for the {lbl} connector: Utilities > Make REST API Call. "
-                          "Replace with the connector's fetch action and keep the step name 'Fetch'."
-                          + (" This is the FIRST page; it also reports the window's total."
-                             if spec.page_param else ""),
-                  mock_result=_Literal(json.dumps({"data": _mock_body(spec)}, indent=2) + "\n"),
-                  next="Paging Plan" if spec.page_param else "Within Cap"),
+             }, "next": "Set Window"},
+            {"name": "Set Window", "type": "set_variable",
+             "comment": "Its own step because a set_variable step cannot read a var it sets itself "
+                        "(the Defender collection found every pull fell back to the backfill when "
+                        "window_from read last_pull_time in the same step).",
+             "vars": {"window_from": "{% if vars.last_pull_time %}{{ vars.last_pull_time }}{% else %}"
+                                     f"{{{{ arrow.utcnow().shift(days=-(vars.backfill_days|int)).format('{spec.time_format}') }}}}{{% endif %}}"},
+             "next": "Fetch"},
+            fetch_step,
             *([{"name": "Paging Plan", "type": "set_variable",
                 "comment": "The window's true total (from the first page) and the offsets of the "
                            "remaining pages (FortiAnalyzer's offset-list pattern).",
@@ -423,7 +486,8 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
             {"name": "Save Result", "type": "set_variable",
              "comment": "The Fetch -> Ingest contract; Ingest reads these off its workflow_reference step.",
              "vars": {"data": _records_expr(spec), "current_time": "{{vars.curr_timestamp}}",
-                      mname: f"{{{{vars.{mname}}}}}"}},
+                      mname: f"{{{{vars.{mname}}}}}",
+                      **{f["name"]: f"{{{{ vars.{f['name']} }}}}" for f in spec.fetch_start_fields}}},
         ],
     }
 
@@ -499,6 +563,8 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                 "incident_source_data": "{{ vars.steps.Fetch_Records.data }}",
                 mname: f"{{{{ vars.steps.Fetch_Records.{mname} }}}}",
                 **mapping_vars,
+                **{f["name"]: f"{{{{ vars.steps.Fetch_Records.{f['name']} }}}}"
+                   for f in spec.fetch_start_fields},
              }, "next": "Create Record"},
             {"name": "Create Record", "type": "create_record", "module": spec.module,
              "operation": "Overwrite", "is_upsert": True,
