@@ -69,6 +69,7 @@ from ._loop_helpers import (
     latest_user_text,
     lift_flat_verdict_args,
     model_view,
+    prior_evidence,
     stall_directive,
     verdict_directive,
     verdict_repair_directive,
@@ -418,6 +419,7 @@ async def run_loop(
         # The addresses the analyst's own words name: typed by shape, they say
         # which traffic a blackhole route is judged against.
         _ev0.ask_nets = _addresses_in(latest_user_text(messages))
+        _ev0.add_prior(prior_evidence(messages))
 
     tags = tags or {}
     turn_budget = max_tool_turns or MAX_TOOL_TURNS

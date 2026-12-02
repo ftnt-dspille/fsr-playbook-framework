@@ -2195,6 +2195,43 @@ def evidence_id_line(call_id: str | None, name: str, args: Any, success: bool) -
     return f"[evidence id: {call_id}]\n"
 
 
+_EVIDENCE_LINE = re.compile(r"\A\s*\[evidence id: ([^\]\s]+)\]")
+
+
+def prior_evidence(messages: Any) -> dict[str, dict[str, Any]]:
+    """The citable calls EARLIER turns left in the replayed history.
+
+    A tool result opens with ``[evidence id: X]`` only when the call succeeded
+    and is verdict evidence (`evidence_id_line`), so that marker, on a
+    `tool_result` block answering a `tool_use` block, is the whole test: no
+    prose is read. The id is the one the model was shown, so a verdict that
+    rests on an earlier turn's read can cite that read instead of whichever
+    call this turn happened to make."""
+    calls: dict[str, tuple[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
+    for msg in list(messages or ()):
+        content = getattr(msg, "content", None)
+        if not isinstance(content, list):
+            continue
+        for b in content:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use" and b.get("id"):
+                calls[str(b["id"])] = (str(b.get("name") or ""), b.get("input"))
+            elif b.get("type") == "tool_result":
+                text = b.get("content")
+                if isinstance(text, list):
+                    text = "\n".join(str(t.get("text") or "") for t in text
+                                     if isinstance(t, dict))
+                m = _EVIDENCE_LINE.match(text) if isinstance(text, str) else None
+                cid = str(b.get("tool_use_id") or "")
+                if m and cid and cid in calls and m.group(1) == cid:
+                    name, args = calls[cid]
+                    out[cid] = {"name": name, "ok": True,
+                                "args": args if isinstance(args, dict) else {}}
+    return out
+
+
 def verdict_directive(evidence_ids: list[str]) -> str:
     """Forced-round directive for the verdict guard.
 

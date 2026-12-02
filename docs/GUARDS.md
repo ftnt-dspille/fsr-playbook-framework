@@ -111,6 +111,7 @@ substring matches on `agent_tool_calls.result_summary` in the same DB.
 | Enrichment cap | `TriageDiscipline` | `guard_redirect` / `enrichment_cap_guard` | 0 | Keep; terminal. |
 | Benign over a blackhole | `emit_verdict` (`benign_over_blackhole`, then `benign_capped`) | new | A benign or false_positive verdict while a blackhole route among the 3 newest static routes of this turn's diff drops the asked-about traffic: refused once; a repeat is held at `suspicious`, severity at least medium, by the verdict tool. A route unrelated to the ask costs one refusal. | Keep; safety. |
 | Install task cited | `emit_verdict` (`install_task_attached`) | new | A verdict resting on a `by=diff` read that does not name the install task the diff cites gets a grounded finding naming it. No model round. | Keep. |
+| Harmless disposition at high severity | `emit_verdict` (`verdict_contradiction`, then `verdict_contradiction_held`) | new | `benign` or `false_positive` with severity `high` or `critical`: two enum fields of the payload that cannot both stand (live: an ongoing outage delivered as "BENIGN, HIGH SEVERITY"). Refused once, naming the pair; a repeat is held at `needs_more_info` with the contradiction in `unknowns`, severity untouched (never rewritten to either side). The tool contract says it too (`verdict_contract`: benign and false_positive carry medium or lower), so the guard is the backstop. Replay of 3,402 stored verdict calls: 1 would have been refused (a `false_positive` that copied the alert's high severity). | Keep; measure. |
 | Forbidden pivot and internal-IP correlation search | removed | n/a | 438 (earlier) | Removed by owner decision. The only internal-address protection kept is the repo-level infra-leak check (`scripts/check_infra_leaks.py`). |
 
 ### Argument gate, turn plan and approval
@@ -128,6 +129,7 @@ substring matches on `agent_tool_calls.result_summary` in the same DB.
 
 ## Changelog
 
+- Q10: `verdict_contradiction` (above) and prior-turn citations. A verdict's findings may cite a call an earlier turn made: the loop seeds the turn's `TurnEvidence` with `prior_evidence(messages)`, the successful calls whose replayed result opens with the `[evidence id: ...]` marker. They are citable and nothing else (not coverage, pivot or score input). Before, a handover turn could only cite the one call it made, so findings from an earlier read carried the wrong chip.
 - NOC scaffold: six mechanisms (`turn.noc_diff_forced`, `turn.noc_fix_staged`, `noc.diff_not_read`, `noc.benign_over_blackhole`, `noc.benign_capped`, `noc.install_task_attached`) keep a weak model on the FortiManager `by=diff` layer.
 
 - 2026-10-12: self-repair. A failing fence is no longer delivered after the cap:

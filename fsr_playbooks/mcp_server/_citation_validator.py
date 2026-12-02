@@ -51,6 +51,14 @@ class TurnEvidence:
         # blackhole refusal, and the addresses the analyst's ask named.
         self._noc_nudges = 0
         self._blackhole_refusals = 0
+        # A harmless disposition carrying a high severity: refused once, then
+        # held (see tools_emit.emit_verdict).
+        self._contradiction_refusals = 0
+        # Calls EARLIER turns made, citable but nothing else: they are not this
+        # turn's evidence (no coverage, pivot or score logic reads them), they
+        # only keep a finding that rests on an earlier read from having to cite
+        # whichever call this turn happened to make.
+        self._prior: dict[str, dict[str, Any]] = {}
         self.ask_nets: list[str] = []
 
     def noc_nudges(self) -> int:
@@ -58,6 +66,20 @@ class TurnEvidence:
 
     def note_noc_nudge(self) -> None:
         self._noc_nudges += 1
+
+    def add_prior(self, entries: dict[str, dict[str, Any]]) -> None:
+        for cid, entry in (entries or {}).items():
+            if cid not in self._registry:
+                self._prior[cid] = dict(entry)
+
+    def prior_ids(self) -> dict[str, dict[str, Any]]:
+        return dict(self._prior)
+
+    def contradiction_refusals(self) -> int:
+        return self._contradiction_refusals
+
+    def note_contradiction_refusal(self) -> None:
+        self._contradiction_refusals += 1
 
     def blackhole_refusals(self) -> int:
         return self._blackhole_refusals
@@ -145,6 +167,8 @@ class TurnEvidence:
                 "_pivot_nudges": self._pivot_nudges,
                 "_noc_nudges": self._noc_nudges,
                 "_blackhole_refusals": self._blackhole_refusals,
+                "_contradiction_refusals": self._contradiction_refusals,
+                "_prior": dict(self._prior),
                 "_ask_nets": list(self.ask_nets)}
 
     @classmethod
@@ -159,6 +183,8 @@ class TurnEvidence:
         obj._pivot_nudges = int(data.get("_pivot_nudges") or 0)
         obj._noc_nudges = int(data.get("_noc_nudges") or 0)
         obj._blackhole_refusals = int(data.get("_blackhole_refusals") or 0)
+        obj._contradiction_refusals = int(data.get("_contradiction_refusals") or 0)
+        obj._prior = dict(data.get("_prior") or {})
         obj.ask_nets = list(data.get("_ask_nets") or [])
         return obj
 
@@ -858,6 +884,8 @@ def check_evidence_ids(evidence: TurnEvidence,
             continue
 
         info = registry.get(eid_str)
+        if info is None:
+            info = evidence.prior_ids().get(eid_str)
         if info is None:
             unknown_ids.append(eid_str)
             continue

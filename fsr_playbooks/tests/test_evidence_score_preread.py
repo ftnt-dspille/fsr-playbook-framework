@@ -262,7 +262,9 @@ def _emit(preread, disposition="true_positive"):
         cv.register_tool_result("call_vt", "run_op", True,
                                 {"connector": "virustotal", "op": "query_ip"}, {})
         return emit_card(card_type="verdict", payload={
-            "disposition": disposition, "severity": "high", "confidence": 0.9,
+            "disposition": disposition,
+            # a harmless disposition cannot carry high severity (verdict_contradiction)
+            "severity": "low" if disposition == "benign" else "high", "confidence": 0.9,
             "summary": f"{HOST} ({HOST_IP}) beacons to {IP}", "unknowns": [],
             "findings": [{"claim": f"{HOST} contacted {IP}", "evidence": ["call_vt"]}]})["card"]
     finally:
