@@ -177,3 +177,21 @@ def test_an_empty_ticket_system_search_still_closes_the_key(_turn):
     _run(_turn, "c2", "servicenow", {"q": "ilarsen"}, {"data": {"result": []}})
     assert "Ingrid Larsen (ilarsen)" not in {
         k["v"] for k in cv.open_pivot_keys(_turn.valid_ids())}
+
+
+def test_a_table_or_class_name_is_not_a_key():
+    # Live (pivot rows): a CMDB row's sys_class_name value has the shape of a
+    # host name, so holds named "cmdb_ci_computer" as a host and spent one of
+    # the three slots a hold can name on it.
+    row = {"data": {"result": [{"name": "wks-dev-12", "sys_class_name": "cmdb_ci_computer",
+                                "table": "cmdb_ci_server", "ip_address": "192.0.2.12",
+                                "assigned_to": "Ingrid Larsen (ilarsen)"}]}}
+    keys = {k["v"] for k in pivot_keys(row)}
+    assert "cmdb_ci_computer" not in keys and "cmdb_ci_server" not in keys
+    assert {"wks-dev-12", "192.0.2.12", "Ingrid Larsen (ilarsen)"} <= keys
+
+
+def test_a_host_name_is_still_a_key_in_a_field_called_name():
+    keys = {k["v"] for k in pivot_keys({"result": [{"name": "cmdb_ci_computer_wks-7",
+                                                    "sys_class_name": "cmdb_ci_computer"}]})}
+    assert "cmdb_ci_computer_wks-7" in keys

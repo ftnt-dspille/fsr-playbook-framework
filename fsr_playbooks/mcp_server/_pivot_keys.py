@@ -42,6 +42,12 @@ ENTITY_FIELDS = frozenset({
     "loginname", "email", "sender", "recipient", "device", "asset",
 })
 
+# Normalised result-field names whose value names a table or a record class, not
+# a thing in the environment ("cmdb_ci_computer" has the shape of a host name).
+SCHEMA_FIELDS = frozenset({
+    "sysclassname", "sysclass", "classname", "tablename", "table", "recordtype",
+})
+
 _TOKEN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._@\-]*[A-Za-z0-9])?")
 _IPV4 = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
 _HASH = re.compile(r"^(?:[a-fA-F0-9]{64}|[a-fA-F0-9]{40}|[a-fA-F0-9]{32})$")
@@ -105,6 +111,8 @@ def pivot_keys(result: Any) -> list[dict[str, str]]:
             return
         if isinstance(node, dict):
             for k, v in node.items():
+                if _norm_key(k) in SCHEMA_FIELDS and isinstance(v, str):
+                    continue
                 if _norm_key(k) in ENTITY_FIELDS and isinstance(v, (str, list, dict)):
                     entity(v)
                 else:
