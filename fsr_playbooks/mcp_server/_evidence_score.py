@@ -710,13 +710,14 @@ def mark_alert_only_findings(findings: list[Any], registry: dict[str, dict[str, 
     the mounted record carries ``alert_record_only: True``: nothing was looked up
     beyond the record the analyst already has open, and the card says so. A
     finding with any other cited call, or none, is left as it came."""
-    if not (record_subject or "").strip():
+    subject = (record_subject or "").strip()
+    if not subject:
         return findings
     out: list[Any] = []
     for f in findings:
         ids = f.get("evidence") if isinstance(f, dict) else None
         if (isinstance(ids, list) and ids
-                and all(reads_mounted_record(registry.get(str(i)) or {}, record_subject)
+                and all(reads_mounted_record(registry.get(str(i)) or {}, subject)
                         for i in ids)):
             f = {**f, "alert_record_only": True}
         out.append(f)
