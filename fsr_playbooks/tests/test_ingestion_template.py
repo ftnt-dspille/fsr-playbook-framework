@@ -103,6 +103,7 @@ def test_incidents_have_no_alert_create_only_fields():
 _VARIANTS = {
     "paging": dict(page_param="offset", page_size_param="limit", page_size=200, total_path="meta.total"),
     "status": dict(status_field="state", status_map={"new": "Open", "closed": "Closed"}),
+    "type_map": dict(type_field="category", type_map={"malware": "Malware", "phishing": "Phishing"}),
     "tenant": dict(tenant="Acme"),
     "tenant_map": dict(tenant_field="customer", tenant_mapping={"c1": "Tenant One"}),
     "bulk": dict(bulk=True),
@@ -157,6 +158,29 @@ def test_severity_and_status_use_resolverange_mapping():
     assert "resolveRange(vars.status_map)" in fields["status"]
     # a mapped status follows the vendor, so it is refreshed on update
     assert "'status'" in fields["__fieldsToUpdate"] and "'state'" not in fields["__fieldsToUpdate"]
+
+
+def test_type_mapping_mirrors_severity_and_unset_keeps_the_platform_default():
+    # mapped: AlertType through the same resolveRange shape as severity
+    doc = yaml.safe_load(render_ingestion_yaml(_spec(**_VARIANTS["type_map"])))
+    st = _steps(doc, 2)
+    cfg, fields = st["Configuration"]["vars"], st["Create Record"]["fields"]
+    assert "picklist('Malware')" in cfg["type_map"] and "'AlertType'" in cfg["type_map"]
+    assert "resolveRange(vars.type_map)" in fields["type"]
+    assert "picklist('Other / Unknown')" in fields["type"]  # unmapped vendor values fall back
+    assert "'type'" in fields["__fieldsToUpdate"]  # a mapped type follows the vendor on update
+    # unset: no type key at all -- FortiSOAR assigns its own default (Other / Unknown)
+    doc = yaml.safe_load(render_ingestion_yaml(_spec()))
+    st = _steps(doc, 2)
+    assert "type" not in st["Create Record"]["fields"]
+    assert "type_map" not in st["Configuration"]["vars"]
+    # a nested vendor type goes through type_expr, like severity_expr
+    doc = yaml.safe_load(render_ingestion_yaml(
+        _spec(type_expr="(vars.item.classification or {}).get('name')",
+              type_map={"malware": "Malware"}, default_type="Policy Violation")))
+    fields = _steps(doc, 2)["Create Record"]["fields"]
+    assert "vars.item.classification" in fields["type"]
+    assert "picklist('Policy Violation')" in fields["type"]
 
 
 def test_tenant_lookup_runs_before_configuration():

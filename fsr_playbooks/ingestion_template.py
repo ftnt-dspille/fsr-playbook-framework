@@ -46,7 +46,9 @@ Best practices baked in (each one cost a real run somewhere):
 * Create Record is NOT bulk by default: bulk create skips on-create playbooks
   (most shipped ingesters do bulk; ``bulk=True`` opts in).
 * severity (and optionally status) map through a picklist mapping variable read
-  with ``resolveRange``, the shipped M365 Defender / Elasticsearch shape.
+  with ``resolveRange``, the shipped M365 Defender / Elasticsearch shape; alert
+  ``type`` maps the same way when the spec sets ``type_field``/``type_expr``
+  (otherwise the record keeps FortiSOAR's default, Other / Unknown).
 * optional paging (``page_param`` + ``total_path``): first page reports the total,
   the rest are fetched in one for_each over an offset list (FortiAnalyzer's shape).
 * optional MSSP tenant, fixed or mapped per record (FortiSIEM's shape).
@@ -150,6 +152,19 @@ class IngestionSpec:
     status_map: dict[str, str] = field(default_factory=dict)
     """Vendor value (lower-cased) -> AlertStatus / IncidentStatus picklist item."""
     default_status: str = "Open"
+    type_field: str | None = None
+    """Record key holding the vendor's type / category (``category``, ``type``,
+    ``alertCategory``). When set (or ``type_expr``), the alert ``type`` field is MAPPED
+    through ``type_map``; left unset, FortiSOAR assigns its own default (Other / Unknown)
+    -- which is what every unmapped source lands on."""
+    type_expr: str | None = None
+    """Jinja expression (no braces) for the vendor type when it is nested or optional.
+    Overrides ``type_field``."""
+    type_map: dict[str, str] = field(default_factory=dict)
+    """Vendor value (lower-cased) -> AlertType picklist item (Malware, Phishing,
+    Reconnaissance, ...). Values not in the map fall back to ``default_type``."""
+    default_type: str = "Other / Unknown"
+    """AlertType picklist item for vendor values the map does not cover."""
     tenant: str | None = None
     """MSSP: one FortiSOAR tenant name every record belongs to."""
     tenant_field: str | None = None
@@ -291,6 +306,19 @@ def _severity_expr(spec: IngestionSpec) -> str:
         return f"{{{{ 'Severity' | picklist({spec.default_severity!r}) }}}}"
     src = spec.severity_expr or f"vars.item.{spec.severity_field}"
     return _mapped(src, "severity_map", "Severity", spec.default_severity)
+
+
+def _type_expr(spec: IngestionSpec) -> str | None:
+    """Alert ``type`` mapping, or None to leave FortiSOAR's default in place.
+
+    Unlike severity there is no sensible universal vendor field (``category`` vs
+    ``type`` vs ``alertCategory``), so mapping is opt-in per spec: unset means the
+    record lands on FortiSOAR's own default (Other / Unknown) exactly as before.
+    """
+    if not (spec.type_field or spec.type_expr):
+        return None
+    src = spec.type_expr or f"vars.item.{spec.type_field}"
+    return _mapped(src, "type_map", "AlertType", spec.default_type)
 
 
 def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
@@ -502,6 +530,10 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
     mapping_vars: dict[str, str] = {}
     if spec.severity_field or spec.severity_expr:
         mapping_vars["severity_map"] = _picklist_map("Severity", spec.severity_map)
+    type_expr = _type_expr(spec)
+    if type_expr:
+        fields["type"] = type_expr
+        mapping_vars["type_map"] = _picklist_map("AlertType", spec.type_map)
     if spec.status_field or spec.status_expr:
         sp = _STATUS_PICKLIST[spec.module]
         mapping_vars["status_map"] = _picklist_map(sp, spec.status_map)
