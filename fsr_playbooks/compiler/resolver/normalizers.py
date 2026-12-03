@@ -153,6 +153,89 @@ _RECORD_ACTION_CANONICAL = _TRIGGER_OPTION_KEYS | {
     "executeButtonText", "displayConditions", "_promptexpanded", "showToasterMessage",
 }
 
+
+# The Execute-dialog field shape per formType, as FSR's own playbook designer saves it
+# (surveyed across a live 8.0 box). formType is the key the dialog reads: an input with
+# no formType draws no field, and when no input draws one the Execute menu item does
+# nothing at all -- no dialog, no run, no error (live-verified on 8.0). dataType/type
+# follow from the formType; `lookup` takes its type from the target module, so it is
+# not filled here.
+_TRIGGER_INPUT_SHAPES: dict[str, tuple[str, str] | None] = {
+    "text": ("text", "string"),
+    "textarea": ("text", "string"),
+    "richtext": ("text", "string"),
+    "html": ("text", "string"),
+    "integer": ("integer", "integer"),
+    "checkbox": ("checkbox", "boolean"),
+    "file": ("file", "string"),
+    "picklist": ("picklist", "picklists"),
+    "multiselectpicklist": ("multiselectpicklist", "picklists"),
+    "lookup": None,
+}
+_TRIGGER_INPUT_NEEDS_SOURCE = {"picklist", "multiselectpicklist", "lookup"}
+
+
+def _complete_trigger_input_variables(
+    input_vars: Any, path: str, errors: list[CompileError],
+) -> Any:
+    """Give each record-action trigger input the shape the Execute dialog needs.
+
+    `{name: x}` is the documented shorthand; on its own it draws no field. A missing
+    formType defaults to a text field, a missing label to the name in title case, and
+    dataType/type follow from the formType. Explicit keys always win. Malformed entries
+    and formTypes the dialog does not know are errors/warnings rather than a silently
+    dead button.
+    """
+    if not isinstance(input_vars, list):
+        errors.append(CompileError(
+            code=ErrorCode.BAD_VALUE,
+            message="inputVariables must be a list of inputs, each `{name: ...}`",
+            path=path,
+        ))
+        return input_vars
+    out = []
+    for i, iv in enumerate(input_vars):
+        if isinstance(iv, str) and iv:
+            iv = {"name": iv}
+        if not isinstance(iv, dict) or not isinstance(iv.get("name"), str) or not iv["name"]:
+            errors.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                message=(f"inputVariables[{i}] has no `name:` -- every input needs one; "
+                         "it is the key the playbook reads as vars.input.params.<name>"),
+                path=f"{path}[{i}]",
+                suggestion="write it as `{name: my_input}`",
+            ))
+            out.append(iv)
+            continue
+        iv = dict(iv)
+        form = iv.setdefault("formType", "text")
+        iv.setdefault("label", iv["name"].replace("_", " ").strip().title())
+        if form not in _TRIGGER_INPUT_SHAPES:
+            errors.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                severity="warning",
+                message=(f"inputVariables[{i}] ({iv['name']!r}): formType {form!r} is not one "
+                         "the Execute dialog is known to draw; the field may not appear"),
+                path=f"{path}[{i}].formType",
+                suggestion="one of: " + ", ".join(_TRIGGER_INPUT_SHAPES),
+            ))
+        else:
+            shape = _TRIGGER_INPUT_SHAPES[form]
+            if shape:
+                iv.setdefault("dataType", shape[0])
+                iv.setdefault("type", shape[1])
+            if form in _TRIGGER_INPUT_NEEDS_SOURCE and not iv.get("dataSource"):
+                errors.append(CompileError(
+                    code=ErrorCode.MISSING_FIELD,
+                    severity="warning",
+                    message=(f"inputVariables[{i}] ({iv['name']!r}): a {form} field needs "
+                             "`dataSource:` (the picklist or module it offers); without it "
+                             "the field has nothing to choose from"),
+                    path=f"{path}[{i}].dataSource",
+                ))
+        out.append(iv)
+    return out
+
 class NormalizerMixin:
     """Methods for normalizing step arguments and dispatching by step type."""
 
@@ -496,6 +579,8 @@ class NormalizerMixin:
             seed = (button_label or step.name or "") + "|" + ",".join(sorted(modules))
             a["route"] = str(_uuidmod.uuid5(_uuidmod.NAMESPACE_OID, seed))
         a.setdefault("inputVariables", [])
+        a["inputVariables"] = _complete_trigger_input_variables(
+            a["inputVariables"], f"{path}.arguments.inputVariables", errors)
         # ACTION_TRIGGER input shape (bundle lines 34560-34564): one
         # `{{vars.request.data["<name>"]}}` entry per declared input variable,
         # plus the record list. With no input variables, params stays the empty

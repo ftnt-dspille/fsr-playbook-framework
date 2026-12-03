@@ -220,6 +220,25 @@ every `vars.input.params.<name>` reference is undefined at runtime.
 `requires_record: false` runs the playbook once with inputs instead of
 per-record.
 
+**The Execute dialog draws a field only for an input that carries `formType`.** A
+trigger whose inputs all lack it shows in the Execute menu but does nothing when
+clicked: no dialog, no run, no error (live-verified on 8.0; runs started over the API
+still work, so only a UI click shows it). The compiler fills the shape in, so
+`{name: x}` (or a bare `x`) compiles to a text field labeled from the name. Explicit
+keys win:
+
+```yaml
+inputVariables:
+  - address_name                              # text field, label "Address Name"
+  - {name: count, formType: integer}          # dataType/type follow from formType
+  - {name: notify, label: Notify owner, formType: checkbox}
+  - {name: status, formType: picklist, dataSource: {...}}   # picklist/lookup need dataSource
+```
+
+Known formTypes: `text`, `textarea`, `richtext`, `html`, `integer`, `checkbox`,
+`file`, `picklist`, `multiselectpicklist`, `lookup`. Any other value compiles with a
+warning (the field may not draw); an input with no `name:` is an error.
+
 How values arrive (all live-verified):
 
 | How the run is started | `vars.input.params.<name>` | `vars.inputs.<name>` |
