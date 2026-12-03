@@ -134,6 +134,14 @@ class IngestionSpec:
     module: str = "alerts"
     source_id_field: str = "id"
     """Record key that becomes the natural key (``sourceId``)."""
+    source_id_prefix: str = ""
+    """Literal prefix prepended to the natural key (``"mdo-"``, ``"m365d-"``). Makes
+    sourceIds collision-proof when vendor id spaces overlap across sources (Graph
+    alert ids serve several Microsoft sources; M365 Defender incident ids are small
+    integers another source could emit too). Empty keeps the bare id, the template's
+    historical behavior. The record's own ``source`` field already distinguishes
+    origins; the prefix makes the KEY itself unambiguous for lookups that join on
+    sourceId alone."""
     name_template: str = "{{ vars.item.title | default('Untitled') | truncate(250) }}"
     description_template: str = "{{ vars.item.description | default('') | e }}"
     severity_field: str | None = "severity"
@@ -523,7 +531,9 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
     fields: dict[str, Any] = {
         "name": spec.name_template,
         "source": lbl,
-        key: f"{{{{ vars.item.{spec.source_id_field} | string }}}}",
+        key: (f"{spec.source_id_prefix}{{{{ vars.item.{spec.source_id_field} | string }}}}"
+              if spec.source_id_prefix else
+              f"{{{{ vars.item.{spec.source_id_field} | string }}}}"),
         "severity": _severity_expr(spec),
         "description": spec.description_template,
         "sourcedata": "{{ vars.item | toJSON }}",

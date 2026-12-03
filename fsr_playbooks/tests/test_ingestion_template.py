@@ -183,6 +183,16 @@ def test_type_mapping_mirrors_severity_and_unset_keeps_the_platform_default():
     assert "picklist('Policy Violation')" in fields["type"]
 
 
+def test_source_id_prefix_prepends_the_natural_key():
+    # prefixed: the literal rides in front of the rendered item key
+    doc = yaml.safe_load(render_ingestion_yaml(_spec(source_id_prefix="m365d-")))
+    fields = _steps(doc, 2)["Create Record"]["fields"]
+    assert fields["sourceId"] == "m365d-{{ vars.item.id | string }}"
+    # unset: the bare id, exactly as before
+    doc = yaml.safe_load(render_ingestion_yaml(_spec()))
+    assert _steps(doc, 2)["Create Record"]["fields"]["sourceId"] == "{{ vars.item.id | string }}"
+
+
 def test_tenant_lookup_runs_before_configuration():
     doc = yaml.safe_load(render_ingestion_yaml(_spec(**_VARIANTS["tenant_map"])))
     st = _steps(doc, 2)
