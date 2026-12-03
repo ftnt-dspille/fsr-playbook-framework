@@ -4373,6 +4373,7 @@ def _audit_repo(repo: Path) -> dict:
         p for p in repo.rglob("*.png")
         if ".venv" not in str(p)
         and "reference/images" not in str(p)  # connector icon variants
+        and "/scratch/" not in str(p)  # local-only staging
         and not p.name.lower().startswith("icon")
     ]
     docs_files = sorted((repo / "docs").glob("*")) if (repo / "docs").exists() else []
