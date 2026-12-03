@@ -65,6 +65,57 @@ def test_full_repo_has_no_gap_lines(tmp_path):
     assert _audit_lines(rep) == [_audit_lines(rep)[0]]  # only the summary line
 
 
+def test_server_pattern_counts_mock_files_and_conftest(tmp_path):
+    repo = _make_repo(tmp_path, name="feed-conn", ops=("op_one", "op_two"), fixtures=None)
+    live = repo / "mocks" / "live"
+    live.mkdir(parents=True)
+    (live / "op_one.json").write_text("{}\n")
+    (live / "op_two.json").write_text("{}\n")
+    (live / "op_one_error_400.json").write_text("{}\n")
+    (repo / "tests").mkdir(parents=True, exist_ok=True)
+    (repo / "tests" / "conftest.py").write_text("FEED_DIR = 'mocks/live'\n")
+    rep = _audit_repo(repo)
+    assert rep["mocks"]["pattern"] == "server"
+    assert rep["mocks"]["success_fixtures"] == 3
+    assert rep["mocks"]["error_fixtures"] == 1  # named into the successes, not errors/
+    assert rep["mocks"]["missing_success"] == []  # not enumerable for the server pattern
+    assert rep["tests"]["use_mocks"]
+    assert "(ok)" in _audit_lines(rep)[0]
+
+
+def test_generated_ingestion_detected_from_compiled_json(tmp_path):
+    repo = _make_repo(tmp_path, name="feed-conn", ops=("op_one",), fixtures=None)
+    (repo / "playbooks").mkdir()
+    (repo / "playbooks" / "playbooks.json").write_text(
+        json.dumps({"data": [{"steps": [{"collection": "/api/ingest-feeds/allow_list_entry"}]}]})
+    )
+    rep = _audit_repo(repo)
+    assert rep["ingestion"] == "present"
+
+
+def test_icon_variants_do_not_count_as_screenshots(tmp_path):
+    repo = _make_repo(tmp_path, name="feed-conn", ops=("op_one",), fixtures=None)
+    icons = repo / "reference" / "images"
+    icons.mkdir(parents=True)
+    (icons / "feed_80x80.png").write_bytes(b"\x89PNG\r\n")
+    (icons / "feed_32x32.png").write_bytes(b"\x89PNG\r\n")
+    rep = _audit_repo(repo)
+    assert rep["screenshots"] == 0
+
+
+def test_server_pattern_unwired_is_flagged(tmp_path):
+    repo = _make_repo(tmp_path, name="feed-conn", ops=("op_one",), fixtures=None)
+    (repo / "mocks").mkdir()
+    (repo / "mocks" / "op_one.json").write_text("{}\n")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    rep = _audit_repo(repo)
+    assert rep["mocks"]["pattern"] == "server" and not rep["tests"]["use_mocks"]
+    lines = _audit_lines(rep)
+    assert "(unwired)" in lines[0]
+    assert any("no test/conftest references them" in line for line in lines)
+
+
 def test_bare_repo_lists_every_gap(tmp_path):
     repo = _make_repo(tmp_path, fixtures=None)
     rep = _audit_repo(repo)
