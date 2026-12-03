@@ -11,6 +11,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import copy
 import difflib
 import json
 import os
@@ -766,12 +767,13 @@ def cmd_push(args: argparse.Namespace) -> int:
       create            -- POST only. Fails with 409 if UUID/name collides
                           (live or soft-deleted).
       update            -- PUT only. Fails with 404 if no record.
-      upsert            -- POST to `/api/3/bulkupsert/workflow_collections`.
-                          NOTE: confirmed broken on FSR side (PHP 8 bugs
-                          in UpsertController.php at lines 89 and 258 --
-                          `array_key_exists` and array-index access used
-                          on stdClass). Works only for fresh creates with
-                          no existing match. Kept as opt-in for testing.
+      upsert            -- POST to `/api/3/bulkupsert/workflow_collections`
+                          (list-wrapped, items carry __unique). Creates
+                          fresh rows and updates live ones. A uuid that
+                          exists only in the recycle bin still fails
+                          (stdClass handling in UpsertController.php) --
+                          use safe (restores recycled rows first) or
+                          replace for that case.
       replace           -- clean-slate hard-purge then POST. ``safe``
                           mode handles all the recycle-bin cases that
                           historically required ``replace``; use this
@@ -794,14 +796,24 @@ def cmd_push(args: argparse.Namespace) -> int:
     if getattr(args, "url", None) or getattr(args, "user", None) or getattr(args, "password", None):
         _env._cached_cfg = None  # force re-read with updated env
 
+    raw = Path(args.input).read_text()
     if getattr(args, "instance", None):
         _client = _instance_client(args.instance)
         _env.get_client = lambda: _client  # push to the named instance
         _env.get_config().is_live = lambda: True  # type: ignore[method-assign]
-        args.db = str(_box_db(_client, Path(args.input).read_text()))
+        args.db = str(_box_db(_client, raw))
     elif _env.get_config().is_live() and not getattr(args, "no_box_catalog", False):
-        args.db = str(_box_db(_env.get_client(), Path(args.input).read_text()))
-    text = _push_input_text(Path(args.input).read_text(), Path(args.db))
+        args.db = str(_box_db(_env.get_client(), raw))
+
+    # A compiled export can hold several collections (the connector build
+    # merges them). The decompiler and this command each read only data[0],
+    # which silently dropped every later collection -- split and push each.
+    if not getattr(args, "_single_collection", False):
+        collections = _split_compiled_envelope(raw)
+        if collections is not None:
+            return _push_collections_individually(args, collections)
+
+    text = _push_input_text(raw, Path(args.db))
     result = compile_yaml(text, Path(args.db))
     if not result.ok:
         result = _autowarm_and_recompile(text, args, result)
@@ -861,15 +873,17 @@ def cmd_push(args: argparse.Namespace) -> int:
             return False, e
 
     def _upsert() -> tuple[bool, object]:
-        # Body is a single workflow_collection object (NOT a list, despite
-        # the "bulkupsert" name). Verified live 2026-05-03.
-        # Limitation: UpsertController.php:89 uses array_key_exists on a
-        # stdClass which crashes when an existing soft-deleted record
-        # matches by uuid/name. Caller should hard-purge first if that's
-        # the case -- see _purge_soft_deleted().
+        # Same body contract as safe mode's bulkupsert: a LIST of
+        # collections whose items carry the __unique hint (a bare object is
+        # walked as if it were the list and crashes on its string
+        # properties; without the hint the per-item upsert takes the create
+        # path on existing rows). No preflight here, so a uuid that exists
+        # only in the recycle bin still fails on the controller's stdClass
+        # handling -- use safe (restores recycled rows first) or replace.
         try:
             return True, client.post(
-                "/api/3/bulkupsert/workflow_collections", coll_entity,
+                "/api/3/bulkupsert/workflow_collections",
+                _bulkupsert_body(coll_entity),
             )
         except Exception as e:  # noqa: BLE001
             return False, e
@@ -1124,11 +1138,18 @@ def cmd_push(args: argparse.Namespace) -> int:
                     f"collection {coll_uuid}"
                 ), "FOREIGN_PRESENT"
 
-        # Bulkupsert. List-wrapped -- bare object hits line 258.
+        # Bulkupsert via _bulkupsert_body: list-wrapped, items carry the
+        # __unique hint so an existing collection row resolves as an update.
+        # Known 8.0.1 quirk (server-side): the update path re-creates the
+        # routes relation with fresh uuids -- annotating children with
+        # their @id does not prevent it (it 500s instead), so route uuids
+        # are not stable across safe re-pushes. Workflow/step uuids, the
+        # playbook URLs and every macro reference are unaffected; use
+        # --mode replace when route-uuid identity must be restored.
         try:
             r = client.session.post(
                 f"{client.base_url}/api/3/bulkupsert/workflow_collections",
-                json=[coll_entity],
+                json=_bulkupsert_body(coll_entity),
                 verify=client.verify_ssl, timeout=60,
             )
         except Exception as e:  # noqa: BLE001
@@ -1318,6 +1339,92 @@ def cmd_push(args: argparse.Namespace) -> int:
 
     if args.json and resp is not None:
         print(json.dumps(resp, indent=2))
+    return 0
+
+
+def _bulkupsert_body(coll_entity: dict) -> list[dict]:
+    """Body for POST /api/3/bulkupsert/workflow_collections.
+
+    The route walks a LIST of collections; a bare object is walked as if it
+    were the list and crashes on its string properties. Each item must also
+    carry the unique-field hint: the per-item upsert resolves an existing
+    row from the fields named in ``__unique``, and without the hint it falls
+    back to the module's registered constraint columns -- which are empty
+    for workflow_collections -- so it takes the create path and fails on the
+    uuid unique constraint. Live-verified on 8.0.1: a fully-live re-push
+    fails without the hint and upserts cleanly with it.
+
+    Workflow-group entries (editor notes / layout) lose their uuid here.
+    The upsert cascade re-inserts groups rather than linking them, so a
+    group uuid that already exists on the box fails the whole collection
+    push with a uuid unique-constraint 500. Group identity is cosmetic --
+    notes and layout render identically whatever uuid they carry.
+    """
+    coll = copy.deepcopy(coll_entity)
+    coll["__unique"] = ["uuid"]
+    for wf in coll.get("workflows", []):
+        for group in wf.get("groups", []):
+            group.pop("uuid", None)
+    return [coll]
+
+
+def _split_compiled_envelope(raw: str) -> list[dict] | None:
+    """Per-collection slices of a compiled multi-collection export.
+
+    Returns None unless raw is a compiled ``workflow_collections`` export
+    holding more than one collection.
+    """
+    if not raw.lstrip().startswith("{"):
+        return None
+    try:
+        src = json.loads(raw)
+    except ValueError:
+        return None
+    if not (isinstance(src, dict) and src.get("type") == "workflow_collections"):
+        return None
+    data = src.get("data")
+    if not isinstance(data, list) or len(data) <= 1:
+        return None
+    return data
+
+
+def _push_collections_individually(args: argparse.Namespace, collections: list[dict]) -> int:
+    """Push each collection of a merged compiled export on its own.
+
+    Every per-collection push runs the full cmd_push path (decompile,
+    compile against the box catalog, preflight, mode dispatch) against a
+    single-collection envelope, so nothing outside the named collection is
+    touched. Stops at the first failing collection.
+    """
+    import tempfile
+
+    total = len(collections)
+    for index, coll in enumerate(collections, 1):
+        print(f"push: collection {index}/{total}: {coll.get('name')}", file=sys.stderr)
+        fd, tmp = tempfile.mkstemp(suffix=".json")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump({"type": "workflow_collections", "data": [coll]}, fh)
+            ns = copy.copy(args)
+            # The parent already resolved the box and pointed _env.get_client
+            # at it, so the child push must NOT re-resolve the alias: the
+            # parent's get_config() has since loaded the repo .env into
+            # os.environ, and pyfsr's env-beats-registry rule then builds
+            # InstanceRegistry.load() as an env-only registry that no longer
+            # knows the alias ("unknown instance '<alias>'").
+            ns.instance = None
+            ns.input = tmp
+            ns._single_collection = True
+            rc = cmd_push(ns)
+        finally:
+            os.unlink(tmp)
+        if rc:
+            print(
+                f"push: collection {index}/{total} failed; remaining "
+                f"collections not pushed",
+                file=sys.stderr,
+            )
+            return rc if isinstance(rc, int) else 1
     return 0
 
 
@@ -4235,6 +4342,242 @@ def cmd_generate_recipe(args: argparse.Namespace) -> int:
     return 1 if fails else 0
 
 
+# -- connector completeness audit ---------------------------------------------
+
+FIELD_MAPPING_DOC_NAMES = (
+    "field-mapping.md", "FIELD-MAPPING.md", "ingestion-field-mapping.md",
+)
+
+
+def _audit_mock_registry(repo: Path) -> dict[str, str]:
+    """Parse the ``MOCK_FIXTURES`` registry out of mocks/__init__.py, if any.
+
+    The entra-id pattern: a literal dict mapping op name -> fixture path, read
+    with ast (no import -- the module may pull test-only deps).
+    """
+    import ast
+
+    init = repo / "mocks" / "__init__.py"
+    if not init.exists():
+        return {}
+    try:
+        tree = ast.parse(init.read_text())
+    except SyntaxError:
+        return {}
+    for node in ast.walk(tree):
+        values = None
+        if isinstance(node, ast.Assign):
+            values = [t for t in node.targets if isinstance(t, ast.Name) and t.id == "MOCK_FIXTURES"]
+        elif isinstance(node, ast.AnnAssign):
+            values = [node.target] if isinstance(node.target, ast.Name) and node.target.id == "MOCK_FIXTURES" else []
+        if values and isinstance(node.value, ast.Dict):
+            out = {}
+            for k, v in zip(node.value.keys, node.value.values):
+                try:
+                    out[ast.literal_eval(k)] = ast.literal_eval(v)
+                except Exception:  # noqa: BLE001 -- a non-literal key means an unreadable registry
+                    return {}
+            return out
+    return {}
+
+
+def _audit_repo(repo: Path) -> dict:
+    """Score one connector repo against the completeness standard.
+
+    Checks (the entra-id repo is the reference): mock fixtures covering the
+    info.json operations -- detected across the fleet's three layouts (a
+    MOCK_FIXTURES registry, fixtures/live/<op>.json captures, a fake-server
+    mocks/ directory, or an inline fake module) --, error fixtures, offline
+    tests that use the mocks, pydantic response models, an ingestion spec,
+    docs including a field-mapping doc, and real screenshots (any PNG that
+    is not a connector icon).
+    """
+    info_path = repo / "info.json"
+    if not info_path.exists():
+        return {"repo": repo.name, "error": "no info.json"}
+    try:
+        info = json.loads(info_path.read_text())
+    except ValueError as exc:
+        return {"repo": repo.name, "error": f"info.json unreadable: {exc}"}
+    ops = [o.get("operation") for o in info.get("operations", []) if o.get("operation")]
+    registry = _audit_mock_registry(repo)
+    mocks_dir = repo / "mocks"
+    mock_files = sorted(mocks_dir.rglob("*.json")) if mocks_dir.exists() else []
+    fix_live = repo / "fixtures" / "live"
+    fix_syn = repo / "fixtures" / "synthetic"
+    live_files = sorted(fix_live.glob("*.json")) if fix_live.exists() else []
+    syn_files = sorted(fix_syn.glob("*.json")) if fix_syn.exists() else []
+    live_errors = sorted((fix_live / "errors").glob("*.json")) if (fix_live / "errors").exists() else []
+    error_fixtures = sorted((mocks_dir / "errors").glob("*.json")) if (mocks_dir / "errors").exists() else []
+    if not error_fixtures:
+        # fake-server pattern keeps error fixtures alongside the successes,
+        # named into them (execute_error_400_*.json, *_404.json, ...).
+        error_fixtures = [p for p in mock_files if "error" in p.name.lower() or "error" in str(p.relative_to(mocks_dir)).lower()]
+    error_fixtures = error_fixtures + live_errors
+    tests = sorted((repo / "tests").glob("test_*.py")) if (repo / "tests").exists() else []
+    conftest = repo / "tests" / "conftest.py"
+    test_texts = [t.read_text() for t in tests] + ([conftest.read_text()] if conftest.exists() else [])
+    mocks_in_tests = any(
+        "MOCK_FIXTURES" in text or "from mocks" in text or "import mocks" in text
+        or "mocks/" in text or "fixtures/" in text or "fake_feed" in text
+        or "fake_graph" in text or "fake_server" in text or "http.server" in text
+        or "ThreadingHTTPServer" in text
+        for text in test_texts
+    )
+    cov_gate = any((repo / "tests" / name).exists() for name in COVERAGE_GATE_NAMES)
+    pydantic_files = []
+    for py in repo.rglob("*.py"):
+        rel = py.relative_to(repo)
+        if ".venv" in rel.parts or "build" in rel.parts:
+            continue
+        if rel.parts[0] == "tests" or rel.name.startswith("test_") or rel.name == "conftest.py":
+            continue
+        try:
+            text = py.read_text(errors="replace")
+        except OSError:
+            continue
+        if "from pydantic import" in text or "from pydantic " in text:
+            pydantic_files.append(str(rel))
+    has_ingestion = any((
+        (repo / "playbooks" / "ingestion_spec.py").exists(),
+        (repo / "tools" / "build_ingestion.py").exists(),
+        (repo / "playbooks" / "ingestion.json").exists(),
+    ))
+    if not has_ingestion:
+        # Generated-ingestion pattern (office-365-feed): build.py emits the
+        # ingest-feeds collection straight into the compiled playbooks.json.
+        compiled = repo / "playbooks" / "playbooks.json"
+        if compiled.exists() and "/api/ingest-feeds/" in compiled.read_text(errors="replace"):
+            has_ingestion = True
+    field_mapping = any(
+        p.exists()
+        for p in [repo / "docs" / n for n in FIELD_MAPPING_DOC_NAMES] + [repo / n for n in FIELD_MAPPING_DOC_NAMES]
+    )
+    screenshots = [
+        p for p in repo.rglob("*.png")
+        if ".venv" not in str(p)
+        and "reference/images" not in str(p)  # connector icon variants
+        and "/scratch/" not in str(p)  # local-only staging
+        and not p.name.lower().startswith("icon")
+    ]
+    docs_files = sorted((repo / "docs").glob("*")) if (repo / "docs").exists() else []
+    if registry:
+        pattern, success_fixtures = "registry", len(registry)
+        missing_success = sorted(set(ops) - set(registry))
+    elif live_files or syn_files:
+        # fixtures-live pattern (the fleet's most common): sanitised live
+        # captures named <op>.json, a fixtures/synthetic overlay for the ops a
+        # live vault cannot produce (registry.py documents each), error
+        # fixtures under errors/, gated per-repo by
+        # tests/test_operation_coverage.py.
+        pattern = "fixtures-live"
+        covered = {p.stem for p in live_files} | {p.stem for p in syn_files}
+        success_fixtures = len(live_files) + len([p for p in syn_files if p.name != "registry.py"])
+        missing_success = [op for op in ops if op not in covered]
+    elif mock_files:
+        # fake-server pattern: conftest serves mocks/ over loopback HTTP; per-op
+        # coverage is not enumerable, so the signal is files + wired tests.
+        pattern, success_fixtures = "server", len(mock_files)
+        missing_success = []
+    elif any((repo / "tests").glob("fake_*.py")) or "http.server" in "\n".join(test_texts):
+        # inline pattern: the fake lives as test code, no fixture tree.
+        pattern, success_fixtures = "inline", 0
+        missing_success = []
+    else:
+        pattern, success_fixtures = "none", 0
+        missing_success = sorted(ops)
+    extra = sorted(set(registry) - set(ops))
+    return {
+        "repo": repo.name,
+        "version": info.get("version"),
+        "ops": len(ops),
+        "mocks": {
+            "pattern": pattern,
+            "registry": bool(registry),
+            "success_fixtures": success_fixtures,
+            "missing_success": missing_success,
+            "not_an_op": extra,
+            "error_fixtures": len(error_fixtures),
+            "coverage_gate": cov_gate,
+        },
+        "tests": {"files": len(tests), "use_mocks": mocks_in_tests},
+        "pydantic": {"files": pydantic_files},
+        "ingestion": "present" if has_ingestion else "absent",
+        "docs": {
+            "readme": (repo / "README.md").exists(),
+            "field_mapping": field_mapping,
+            "docs_dir_files": len(docs_files),
+        },
+        "screenshots": len(screenshots),
+    }
+
+
+AUDIT_GAPS = ("missing_success", "not_an_op")
+
+#: test filenames the fleet uses for the per-operation coverage gate
+COVERAGE_GATE_NAMES = ("test_operation_coverage.py", "test_op_coverage.py", "test_fixture_gate.py")
+
+
+def _audit_lines(rep: dict) -> list[str]:
+    """Human-readable lines for one repo report, gaps first."""
+    if "error" in rep:
+        return [f"  {rep['repo']}: {rep['error']}"]
+    lines = []
+    mocks = rep["mocks"]
+    if mocks["pattern"] in ("registry", "fixtures-live"):
+        status = "ok" if not mocks["missing_success"] else "gaps"
+    elif mocks["pattern"] in ("server", "inline"):
+        status = "ok" if rep["tests"]["use_mocks"] else "unwired"
+    else:
+        status = "gaps"
+    lines.append(f"{rep['repo']} {rep['version'] or '?'}: ops={rep['ops']} mocks={mocks['success_fixtures']}"
+                 f" {mocks['pattern']} ({status}) errors={mocks['error_fixtures']}"
+                 f" cov={'yes' if mocks['coverage_gate'] else 'NO'} tests={rep['tests']['files']}"
+                 f"{' (use mocks)' if rep['tests']['use_mocks'] else ''}"
+                 f" pydantic={len(rep['pydantic']['files'])} ingestion={rep['ingestion']}"
+                 f" field-mapping={'yes' if rep['docs']['field_mapping'] else 'NO'}"
+                 f" screenshots={rep['screenshots']}")
+    if mocks["missing_success"]:
+        lines.append(f"  missing success fixtures: {', '.join(mocks['missing_success'])}")
+    if mocks["not_an_op"]:
+        lines.append(f"  fixtures for unknown ops: {', '.join(mocks['not_an_op'])}")
+    if mocks["pattern"] == "fixtures-live" and not mocks["coverage_gate"]:
+        lines.append("  no per-op coverage gate file over the fixtures")
+    if mocks["pattern"] in ("server", "inline") and not rep["tests"]["use_mocks"]:
+        lines.append("  mock fixtures exist but no test/conftest references them")
+    if not rep["tests"]["use_mocks"] and rep["tests"]["files"]:
+        lines.append("  tests do not reference the mock registry")
+    if not rep["pydantic"]["files"]:
+        lines.append("  no pydantic response models")
+    if rep["ingestion"] == "absent":
+        lines.append("  no ingestion spec/playbook")
+    if not rep["docs"]["field_mapping"]:
+        lines.append("  no field-mapping doc (docs/field-mapping.md)")
+    if not rep["screenshots"]:
+        lines.append("  no screenshots (icon PNGs do not count)")
+    return lines
+
+
+def cmd_connector_audit(args: argparse.Namespace) -> int:
+    """Audit connector repos against the completeness standard (mocks for every
+    op, offline tests using them, pydantic response models, ingestion, docs
+    including a field-mapping doc, screenshots)."""
+    repos: list[Path] = [Path(p) for p in args.repos]
+    if args.root:
+        repos.extend(sorted(p.parent for p in Path(args.root).glob("*/info.json")))
+    if not repos:
+        print("no repos given (positional paths or --root)", file=sys.stderr)
+        return 2
+    reports = [_audit_repo(r) for r in repos]
+    if args.json:
+        print(json.dumps(reports, indent=1))
+        return 0
+    for rep in reports:
+        for line in _audit_lines(rep):
+            print(line)
+    return 0
+
+
 def cmd_validate_ingestion(args: argparse.Namespace) -> int:
     import os as _os
 
@@ -5852,6 +6195,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--info-json", default=None,
                     help="connector info.json path (auto-detected next to or above the playbook file if omitted)")
     sp.set_defaults(func=cmd_validate_ingestion)
+
+    sp = sub.add_parser(
+        "connector-audit",
+        help="score connector repos against the completeness standard (mocks per op, tests using them, pydantic models, ingestion, field-mapping doc, screenshots)",
+    )
+    sp.add_argument("repos", nargs="*", help="connector repo directories (with info.json)")
+    sp.add_argument("--root", default=None,
+                    help="scan every subdirectory of this root holding an info.json (e.g. ~/PycharmProjects/ConnectorsV2)")
+    sp.add_argument("--json", action="store_true", help="emit full reports as JSON")
+    sp.set_defaults(func=cmd_connector_audit)
 
     sp = sub.add_parser("decompile", help="FSR JSON -> YAML")
     sp.add_argument("input")
