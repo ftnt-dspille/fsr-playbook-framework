@@ -4311,11 +4311,12 @@ def _audit_repo(repo: Path) -> dict:
     """Score one connector repo against the completeness standard.
 
     Checks (the entra-id repo is the reference): mock fixtures covering the
-    info.json operations (either a MOCK_FIXTURES registry or a fake-server
-    mocks/ directory), error fixtures, offline tests that use the mocks,
-    pydantic response models, an ingestion spec, docs including a
-    field-mapping doc, and real screenshots (any PNG that is not a connector
-    icon).
+    info.json operations -- detected across the fleet's three layouts (a
+    MOCK_FIXTURES registry, fixtures/live/<op>.json captures, a fake-server
+    mocks/ directory, or an inline fake module) --, error fixtures, offline
+    tests that use the mocks, pydantic response models, an ingestion spec,
+    docs including a field-mapping doc, and real screenshots (any PNG that
+    is not a connector icon).
     """
     info_path = repo / "info.json"
     if not info_path.exists():
@@ -4328,19 +4329,26 @@ def _audit_repo(repo: Path) -> dict:
     registry = _audit_mock_registry(repo)
     mocks_dir = repo / "mocks"
     mock_files = sorted(mocks_dir.rglob("*.json")) if mocks_dir.exists() else []
+    fix_live = repo / "fixtures" / "live"
+    live_files = sorted(fix_live.glob("*.json")) if fix_live.exists() else []
+    live_errors = sorted((fix_live / "errors").glob("*.json")) if (fix_live / "errors").exists() else []
     error_fixtures = sorted((mocks_dir / "errors").glob("*.json")) if (mocks_dir / "errors").exists() else []
     if not error_fixtures:
         # fake-server pattern keeps error fixtures alongside the successes,
         # named into them (execute_error_400_*.json, *_404.json, ...).
         error_fixtures = [p for p in mock_files if "error" in p.name.lower() or "error" in str(p.relative_to(mocks_dir)).lower()]
+    error_fixtures = error_fixtures + live_errors
     tests = sorted((repo / "tests").glob("test_*.py")) if (repo / "tests").exists() else []
     conftest = repo / "tests" / "conftest.py"
     test_texts = [t.read_text() for t in tests] + ([conftest.read_text()] if conftest.exists() else [])
     mocks_in_tests = any(
         "MOCK_FIXTURES" in text or "from mocks" in text or "import mocks" in text
-        or "mocks/" in text or "fake_feed" in text or "fake_server" in text
+        or "mocks/" in text or "fixtures/" in text or "fake_feed" in text
+        or "fake_graph" in text or "fake_server" in text or "http.server" in text
+        or "ThreadingHTTPServer" in text
         for text in test_texts
     )
+    cov_gate = (repo / "tests" / "test_operation_coverage.py").exists()
     pydantic_files = []
     for py in repo.rglob("*.py"):
         rel = py.relative_to(repo)
@@ -4380,10 +4388,21 @@ def _audit_repo(repo: Path) -> dict:
     if registry:
         pattern, success_fixtures = "registry", len(registry)
         missing_success = sorted(set(ops) - set(registry))
+    elif live_files:
+        # fixtures-live pattern (the fleet's most common): sanitised live
+        # captures named <op>.json with error fixtures under errors/, gated
+        # per-repo by tests/test_operation_coverage.py.
+        pattern, success_fixtures = "fixtures-live", len(live_files)
+        covered = {p.stem for p in live_files}
+        missing_success = [op for op in ops if op not in covered]
     elif mock_files:
         # fake-server pattern: conftest serves mocks/ over loopback HTTP; per-op
         # coverage is not enumerable, so the signal is files + wired tests.
         pattern, success_fixtures = "server", len(mock_files)
+        missing_success = []
+    elif any((repo / "tests").glob("fake_*.py")) or "http.server" in "\n".join(test_texts):
+        # inline pattern: the fake lives as test code, no fixture tree.
+        pattern, success_fixtures = "inline", 0
         missing_success = []
     else:
         pattern, success_fixtures = "none", 0
@@ -4400,6 +4419,7 @@ def _audit_repo(repo: Path) -> dict:
             "missing_success": missing_success,
             "not_an_op": extra,
             "error_fixtures": len(error_fixtures),
+            "coverage_gate": cov_gate,
         },
         "tests": {"files": len(tests), "use_mocks": mocks_in_tests},
         "pydantic": {"files": pydantic_files},
@@ -4422,14 +4442,15 @@ def _audit_lines(rep: dict) -> list[str]:
         return [f"  {rep['repo']}: {rep['error']}"]
     lines = []
     mocks = rep["mocks"]
-    if mocks["pattern"] == "registry":
+    if mocks["pattern"] in ("registry", "fixtures-live"):
         status = "ok" if not mocks["missing_success"] else "gaps"
-    elif mocks["pattern"] == "server":
+    elif mocks["pattern"] in ("server", "inline"):
         status = "ok" if rep["tests"]["use_mocks"] else "unwired"
     else:
         status = "gaps"
     lines.append(f"{rep['repo']} {rep['version'] or '?'}: ops={rep['ops']} mocks={mocks['success_fixtures']}"
-                 f" {mocks['pattern']} ({status}) errors={mocks['error_fixtures']} tests={rep['tests']['files']}"
+                 f" {mocks['pattern']} ({status}) errors={mocks['error_fixtures']}"
+                 f" cov={'yes' if mocks['coverage_gate'] else 'NO'} tests={rep['tests']['files']}"
                  f"{' (use mocks)' if rep['tests']['use_mocks'] else ''}"
                  f" pydantic={len(rep['pydantic']['files'])} ingestion={rep['ingestion']}"
                  f" field-mapping={'yes' if rep['docs']['field_mapping'] else 'NO'}"
@@ -4438,7 +4459,9 @@ def _audit_lines(rep: dict) -> list[str]:
         lines.append(f"  missing success fixtures: {', '.join(mocks['missing_success'])}")
     if mocks["not_an_op"]:
         lines.append(f"  fixtures for unknown ops: {', '.join(mocks['not_an_op'])}")
-    if mocks["pattern"] == "server" and not rep["tests"]["use_mocks"]:
+    if mocks["pattern"] == "fixtures-live" and not mocks["coverage_gate"]:
+        lines.append("  no tests/test_operation_coverage.py gate over the fixtures")
+    if mocks["pattern"] in ("server", "inline") and not rep["tests"]["use_mocks"]:
         lines.append("  mock fixtures exist but no test/conftest references them")
     if not rep["tests"]["use_mocks"] and rep["tests"]["files"]:
         lines.append("  tests do not reference the mock registry")

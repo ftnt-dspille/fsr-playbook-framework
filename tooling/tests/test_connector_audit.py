@@ -65,6 +65,26 @@ def test_full_repo_has_no_gap_lines(tmp_path):
     assert _audit_lines(rep) == [_audit_lines(rep)[0]]  # only the summary line
 
 
+def test_fixtures_live_pattern_computes_missing_ops(tmp_path):
+    repo = _make_repo(tmp_path, name="dfo-conn", ops=("op_one", "op_two", "op_three"), fixtures=None)
+    live = repo / "fixtures" / "live"
+    live.mkdir(parents=True)
+    (live / "op_one.json").write_text("{}\n")
+    (live / "op_two.json").write_text("{}\n")
+    errs = live / "errors"
+    errs.mkdir()
+    (errs / "op_one.401.json").write_text("{}\n")
+    rep = _audit_repo(repo)
+    assert rep["mocks"]["pattern"] == "fixtures-live"
+    assert rep["mocks"]["missing_success"] == ["op_three"]
+    assert rep["mocks"]["error_fixtures"] == 1
+    assert rep["mocks"]["coverage_gate"] is False
+    lines = _audit_lines(rep)
+    assert "(gaps)" in lines[0] and "cov=NO" in lines[0]
+    assert any("missing success fixtures: op_three" in line for line in lines)
+    assert any("no tests/test_operation_coverage.py" in line for line in lines)
+
+
 def test_server_pattern_counts_mock_files_and_conftest(tmp_path):
     repo = _make_repo(tmp_path, name="feed-conn", ops=("op_one", "op_two"), fixtures=None)
     live = repo / "mocks" / "live"
