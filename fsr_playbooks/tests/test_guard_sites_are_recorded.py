@@ -447,6 +447,29 @@ def _fire_noc_install_task_attached(mp):
     _noc_verdict(mp, "true_positive", summary="A blackhole route was added.")
 
 
+def _verdict_pair(mp, repeat):
+    from fsr_playbooks.mcp_server import _citation_validator as cv
+    from fsr_playbooks.mcp_server.tools_emit import emit_verdict
+    cv.set_turn_evidence(cv.TurnEvidence())
+    cv.register_tool_result("r1", "get_record", True, {"iri": "/api/3/alerts/x"},
+                            {"name": "outage"})
+    try:
+        for _ in range(repeat):
+            emit_verdict(disposition="benign", severity="high", confidence=0.9,
+                         summary="x", findings=[{"claim": "read", "evidence": ["r1"]}],
+                         unknowns=["why"])
+    finally:
+        cv.set_turn_evidence(None)
+
+
+def _fire_verdict_contradiction(mp):
+    _verdict_pair(mp, 1)
+
+
+def _fire_verdict_contradiction_held(mp):
+    _verdict_pair(mp, 2)
+
+
 def _fire_bad_args(mp):
     _loop(mp, [_Final([_use("c", "run_op", {agent_loop.BAD_ARGS_KEY: "x"})]),
                _Final([_say("done")])])
@@ -660,6 +683,8 @@ DRIVERS = {
     "noc.benign_over_blackhole": _fire_noc_benign_over_blackhole,
     "noc.benign_capped": _fire_noc_benign_capped,
     "noc.install_task_attached": _fire_noc_install_task_attached,
+    "tools.verdict_contradiction": _fire_verdict_contradiction,
+    "tools.verdict_contradiction_held": _fire_verdict_contradiction_held,
 }
 
 

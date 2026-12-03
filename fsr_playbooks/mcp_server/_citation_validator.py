@@ -51,6 +51,14 @@ class TurnEvidence:
         # blackhole refusal, and the addresses the analyst's ask named.
         self._noc_nudges = 0
         self._blackhole_refusals = 0
+        # A harmless disposition carrying a high severity: refused once, then
+        # held (see tools_emit.emit_verdict).
+        self._contradiction_refusals = 0
+        # Calls EARLIER turns made, citable but nothing else: they are not this
+        # turn's evidence (no coverage, pivot or score logic reads them), they
+        # only keep a finding that rests on an earlier read from having to cite
+        # whichever call this turn happened to make.
+        self._prior: dict[str, dict[str, Any]] = {}
         self.ask_nets: list[str] = []
 
     def noc_nudges(self) -> int:
@@ -58,6 +66,20 @@ class TurnEvidence:
 
     def note_noc_nudge(self) -> None:
         self._noc_nudges += 1
+
+    def add_prior(self, entries: dict[str, dict[str, Any]]) -> None:
+        for cid, entry in (entries or {}).items():
+            if cid not in self._registry:
+                self._prior[cid] = dict(entry)
+
+    def prior_ids(self) -> dict[str, dict[str, Any]]:
+        return dict(self._prior)
+
+    def contradiction_refusals(self) -> int:
+        return self._contradiction_refusals
+
+    def note_contradiction_refusal(self) -> None:
+        self._contradiction_refusals += 1
 
     def blackhole_refusals(self) -> int:
         return self._blackhole_refusals
@@ -145,6 +167,8 @@ class TurnEvidence:
                 "_pivot_nudges": self._pivot_nudges,
                 "_noc_nudges": self._noc_nudges,
                 "_blackhole_refusals": self._blackhole_refusals,
+                "_contradiction_refusals": self._contradiction_refusals,
+                "_prior": dict(self._prior),
                 "_ask_nets": list(self.ask_nets)}
 
     @classmethod
@@ -159,6 +183,8 @@ class TurnEvidence:
         obj._pivot_nudges = int(data.get("_pivot_nudges") or 0)
         obj._noc_nudges = int(data.get("_noc_nudges") or 0)
         obj._blackhole_refusals = int(data.get("_blackhole_refusals") or 0)
+        obj._contradiction_refusals = int(data.get("_contradiction_refusals") or 0)
+        obj._prior = dict(data.get("_prior") or {})
         obj.ask_nets = list(data.get("_ask_nets") or [])
         return obj
 
@@ -508,13 +534,26 @@ def _revealed_keys(tool_name: str, args: dict[str, Any] | None,
         return None
 
 
+def _is_log_search(name: str) -> bool:
+    """A search of a log source (SIEM and the other tool-prefixed log tools), as
+    opposed to a connector reached through run_op."""
+    return name.startswith("siem_search") or any(
+        name.startswith(p) for p in (_turn_ready_sources.get() or {}))
+
+
 def _searched_text(registry: dict[str, dict[str, Any]]) -> str:
     """What this turn searched sources with: the params of every hunt call that
-    was answered (a call that errored did not search)."""
+    was answered (a call that errored did not search). A log search that came
+    back empty does not count: retention, field mapping or the wrong index
+    make it weak evidence that a key has no activity, so the key stays open for
+    a source that records it. An empty answer from a connector (ticket system,
+    directory) is still an answer."""
     from ._pivot_keys import call_text  # noqa: PLC0415
     return " ".join(call_text((e or {}).get("args")) for e in registry.values()
                     if str((e or {}).get("name") or "") in _HUNT_TOOLS
-                    and (e or {}).get("ok") is not False)
+                    and (e or {}).get("ok") is not False
+                    and not ((e or {}).get("empty")
+                             and _is_log_search(str((e or {}).get("name") or ""))))
 
 
 def _accepting_sources(kind: str, registry: dict[str, dict[str, Any]]) -> list[str]:
@@ -845,6 +884,8 @@ def check_evidence_ids(evidence: TurnEvidence,
             continue
 
         info = registry.get(eid_str)
+        if info is None:
+            info = evidence.prior_ids().get(eid_str)
         if info is None:
             unknown_ids.append(eid_str)
             continue

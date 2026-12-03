@@ -142,3 +142,56 @@ def test_a_verdict_is_never_refused_more_than_the_cap(_turn):
 def test_no_lead_no_hold(_turn):
     assert cv.pivot_hold(_turn) == ""
     assert cv.pivot_note(_turn.valid_ids()) == ""
+
+
+def _siem(ev, cid, by, value, rows):
+    cv.register_tool_result(
+        cid, "siem_search", True, {"by": by, "value": value},
+        {"ok": True, "op": "siem_search", "count": len(rows), "events": rows})
+
+
+CMDB = {"ok": True, "data": {"result": [{"name": "wks-dev-12", "ip_address": "192.0.2.12",
+                                         "assigned_to": "Ingrid Larsen (ilarsen)"}]}}
+
+
+def test_an_empty_siem_search_for_the_owner_leaves_the_key_open(_turn):
+    # Live (exfil pivot row): the owner came out of the CMDB, a SIEM search for
+    # the owner found nothing, and that cleared the lead, so the ticket system
+    # holding the owner's sessions was never searched.
+    _run(_turn, "c1", "servicenow", {"q": "192.0.2.12"}, CMDB)
+    _siem(_turn, "c2", "user", "ilarsen", [])
+    open_ = {k["v"]: k for k in cv.open_pivot_keys(_turn.valid_ids())}
+    assert "Ingrid Larsen (ilarsen)" in open_
+    assert "ServiceNow" in open_["Ingrid Larsen (ilarsen)"]["sources"]
+
+
+def test_a_siem_search_that_returned_rows_closes_the_key(_turn):
+    _run(_turn, "c1", "servicenow", {"q": "192.0.2.12"}, CMDB)
+    _siem(_turn, "c2", "user", "ilarsen", [{"ts": "2026-11-03T02:01:11Z", "src": "192.0.2.12"}])
+    assert "Ingrid Larsen (ilarsen)" not in {
+        k["v"] for k in cv.open_pivot_keys(_turn.valid_ids())}
+
+
+def test_an_empty_ticket_system_search_still_closes_the_key(_turn):
+    _run(_turn, "c1", "servicenow", {"q": "192.0.2.12"}, CMDB)
+    _run(_turn, "c2", "servicenow", {"q": "ilarsen"}, {"data": {"result": []}})
+    assert "Ingrid Larsen (ilarsen)" not in {
+        k["v"] for k in cv.open_pivot_keys(_turn.valid_ids())}
+
+
+def test_a_table_or_class_name_is_not_a_key():
+    # Live (pivot rows): a CMDB row's sys_class_name value has the shape of a
+    # host name, so holds named "cmdb_ci_computer" as a host and spent one of
+    # the three slots a hold can name on it.
+    row = {"data": {"result": [{"name": "wks-dev-12", "sys_class_name": "cmdb_ci_computer",
+                                "table": "cmdb_ci_server", "ip_address": "192.0.2.12",
+                                "assigned_to": "Ingrid Larsen (ilarsen)"}]}}
+    keys = {k["v"] for k in pivot_keys(row)}
+    assert "cmdb_ci_computer" not in keys and "cmdb_ci_server" not in keys
+    assert {"wks-dev-12", "192.0.2.12", "Ingrid Larsen (ilarsen)"} <= keys
+
+
+def test_a_host_name_is_still_a_key_in_a_field_called_name():
+    keys = {k["v"] for k in pivot_keys({"result": [{"name": "cmdb_ci_computer_wks-7",
+                                                    "sys_class_name": "cmdb_ci_computer"}]})}
+    assert "cmdb_ci_computer_wks-7" in keys

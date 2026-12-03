@@ -192,3 +192,50 @@ def test_tenant_lookup_runs_before_configuration():
     assert "'tenant'" in st["Create Record"]["fields"]["__fieldsToUpdate"]
     with pytest.raises(ValueError):
         _spec(tenant="A", tenant_field="customer")
+
+
+def _window_from_render(member, env_setup=False):
+    """Render Set Time Configuration's window_from the way the runtime sees it.
+
+    ``vars.last_pull_time`` is deliberately absent: within one set_variable step the
+    sibling vars are not visible to each other (live-caught: every run fell back to
+    the backfill and re-read the whole window).
+    """
+    import datetime as dt
+
+    import jinja2
+
+    class _Shift:
+        def __init__(self, when):
+            self.when = when
+
+        def shift(self, **kw):
+            return _Shift(self.when + dt.timedelta(**kw))
+
+        def format(self, _fmt):
+            return self.when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    class _Arrow:
+        @staticmethod
+        def utcnow():
+            return _Shift(dt.datetime(2026, 11, 30, 12, 0, 0))
+
+    doc = yaml.safe_load(render_ingestion_yaml(_spec()))
+    fetch = next(p for p in doc["playbooks"] if p["name"].endswith("> Fetch"))
+    step = next(s for s in fetch["steps"] if s["name"] == "Set Time Configuration")
+    tpl = jinja2.Environment(undefined=jinja2.ChainableUndefined).from_string(step["vars"]["window_from"])
+    ctx = {"arrow": _Arrow(), "vars": {
+        "request": {"env_setup": env_setup}, "backfill_days": 7,
+        "steps": {"Get_Macro_Value": {"data": {"hydra:member": member}}}}}
+    return tpl.render(ctx).strip()
+
+
+def test_window_from_resumes_from_the_watermark_without_a_sibling_var():
+    member = [{"value": "2026-11-29T08:00:00Z"}]
+    assert _window_from_render(member) == "2026-11-29T08:00:00Z"
+
+
+def test_window_from_cold_start_and_env_setup_read_the_backfill():
+    assert _window_from_render([]) == "2026-11-23T12:00:00Z"
+    assert _window_from_render([{"value": "0"}]) == "2026-11-23T12:00:00Z"
+    assert _window_from_render([{"value": "2026-11-29T08:00:00Z"}], env_setup=True) == "2026-11-23T12:00:00Z"

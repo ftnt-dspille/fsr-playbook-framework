@@ -1775,6 +1775,11 @@ def get_record(iri: str = "", module: str = "", uuid: str = "",
 _SIEM_SELECT = ("phRecvTime,reptDevIpAddr,eventType,eventName,srcIpAddr,"
                 "destIpAddr,destIpPort,sentBytes64,recvBytes64,user,hostName")
 
+# Attributes the standard event digest already reads (see _digest_event).
+_DIGESTED_ATTRS = frozenset({
+    "phRecvTime", "eventType", "eventName", "srcIpAddr", "destIpAddr", "destIpPort",
+    "sentBytes64", "recvBytes64", "hostName", "srcName"})
+
 _WINDOW_UNITS = {"m": "Minutes", "h": "Hours", "d": "Days"}
 
 
@@ -2149,12 +2154,19 @@ _WHERE_FIELD_ALIASES = {
     "srcname": "srcName", "destname": "destName",
     "srcusername": "srcUser", "destusername": "destUser", "dstusername": "destUser",
     "srcuser": "srcUser", "destuser": "destUser",
+    "rawmessage": "rawEventMsg", "rawmsg": "rawEventMsg", "raweventmessage": "rawEventMsg",
+    "rawevent": "rawEventMsg", "processname": "procName", "process": "procName",
 }
+
+# FortiSIEM's text operator is CONTAIN; a model writes the SQL-ish CONTAINS and
+# the engine answers a bare HTTP 400 that names nothing.
+_OP_FIXES = ((re.compile(r"\bNOT\s+CONTAINS\b", re.I), "NOT CONTAIN"),
+             (re.compile(r"\bCONTAINS\b", re.I), "CONTAIN"))
 
 # An attribute in a raw clause: an identifier OUTSIDE quotes, directly followed
 # by a comparison. Values are quoted by convention (`_q`), so they never match.
 _CLAUSE_ATTR_RE = re.compile(
-    r"\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?:!=|>=|<=|=|<|>|\s(?:IN|NOT|CONTAIN|IS|BETWEEN)\b))")
+    r"\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?:!=|>=|<=|=|<|>|\s(?:IN|NOT|CONTAINS?|IS|BETWEEN)\b))")
 
 
 def _canon_attrs(clause: str) -> tuple[str, dict[str, str]]:
@@ -2177,8 +2189,15 @@ def _canon_attrs(clause: str) -> tuple[str, dict[str, str]]:
 
     # Split on double-quoted strings; rewrite only the unquoted segments.
     parts = re.split(r'("(?:[^"\\]|\\.)*")', clause)
-    out = "".join(p if i % 2 else _CLAUSE_ATTR_RE.sub(fix, p)
-                  for i, p in enumerate(parts))
+    def fix_seg(seg: str) -> str:
+        seg = _CLAUSE_ATTR_RE.sub(fix, seg)
+        for rx, repl in _OP_FIXES:
+            if rx.search(seg):
+                renamed[rx.pattern.replace("\\b", "").replace("\\s+", " ")] = repl
+                seg = rx.sub(repl, seg)
+        return seg
+
+    out = "".join(p if i % 2 else fix_seg(p) for i, p in enumerate(parts))
     return out, renamed
 
 
@@ -2202,6 +2221,29 @@ def _where_to_clause(where: Any) -> str:
                 parts.append(f"{field}={_q(value)}")
         return " AND ".join(parts)
     return str(where or "")
+
+
+def _selected_extras(select: str) -> list[str]:
+    """Attributes the caller asked for with `select` that the standard event
+    digest does not already carry (a process name, a user ...). Without these the
+    digest drops them, so a `by=raw` query that filters or selects on one could
+    not show it."""
+    if not select:
+        return []
+    return [f for f in (x.strip() for x in str(select).split(","))
+            if f and f not in _DIGESTED_ATTRS]
+
+
+def _with_extras(digest: dict[str, Any], row: dict[str, Any],
+                 extra: list[str]) -> dict[str, Any]:
+    if not digest or not extra:
+        return digest
+    a = row.get("attributes", row) if isinstance(row, dict) else {}
+    for f in extra:
+        v = a.get(f)
+        if v not in (None, "", [], {}):
+            digest[f] = v
+    return digest
 
 
 def _siem_pubv2_query(where: str, *, select: str = "", window: str = "",
@@ -2311,7 +2353,8 @@ def _siem_pubv2_query(where: str, *, select: str = "", window: str = "",
         # The poll budget ran out with the query still running. That is not
         # zero events: the answer is unknown.
         return _query_timeout_partial(op, echo, qid, poll_max, covers)
-    events = [d for d in (_digest_event(r) for r in rows) if d]
+    extra = _selected_extras(select)
+    events = [d for d in (_with_extras(_digest_event(r), r, extra) for r in rows) if d]
     out = _envelope(op, echo, events, limit, covers=covers,
                     window=_window_label(secs))
     out["query_id"] = qid

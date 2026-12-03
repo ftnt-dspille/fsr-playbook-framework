@@ -1809,6 +1809,11 @@ DISPOSITION_MEANINGS = {
 }
 VERDICT_DISPOSITIONS = tuple(DISPOSITION_MEANINGS)
 VERDICT_SEVERITIES = ("critical", "high", "medium", "low", "info")
+#: Severity says how harmful the situation is. These two dispositions say it is
+#: not harmful, so they cannot carry the top two severities: the card would
+#: read "BENIGN, HIGH SEVERITY" and one of the two fields is wrong.
+HARMLESS_DISPOSITIONS = frozenset({"benign", "false_positive"})
+HIGH_IMPACT_SEVERITIES = frozenset({"high", "critical"})
 
 
 VERDICT_SUMMARY_MAX = 600
@@ -1822,7 +1827,9 @@ def verdict_contract() -> str:
         "payload = {disposition: one of "
         + "; ".join(f"{k} = {v}" for k, v in DISPOSITION_MEANINGS.items())
         + "; severity: one of "
-        + ", ".join(VERDICT_SEVERITIES) + "; confidence: a number 0.0-1.0; "
+        + ", ".join(VERDICT_SEVERITIES)
+        + " (how harmful it is: benign and false_positive carry medium or lower)"
+        + "; confidence: a number 0.0-1.0; "
         f"summary: plain English, at most {VERDICT_SUMMARY_MAX} characters; findings: a non-empty "
         "list of {claim: string, evidence: [evidence ids -- the id shown as "
         "[evidence id: ...] atop each tool result this turn, never a description]}; "
@@ -2032,12 +2039,42 @@ def emit_verdict(
                                    in enumerate(problems, 1)))
         return _err(code, message, suggestions=[*id_hints, verdict_contract()],
                     problems=[{"code": c, "message": m} for c, m in problems])
+    # Contradiction: a harmless disposition at high or critical severity. Two
+    # enum fields of the payload, no prose: one of them is wrong and the card
+    # would show both. Refused once naming the pair; a repeat is held at
+    # needs_more_info (never silently rewritten to either side).
+    from ._citation_validator import get_turn_evidence  # noqa: PLC0415
+    evidence_ctx = get_turn_evidence()
+    contradiction_held = False
+    if (evidence_ctx is not None and disposition in HARMLESS_DISPOSITIONS
+            and severity in HIGH_IMPACT_SEVERITIES):
+        from fsr_playbooks.llm.verdict_fires import (
+            record_contradiction,  # noqa: PLC0415
+        )
+        if evidence_ctx.contradiction_refusals() == 0:
+            evidence_ctx.note_contradiction_refusal()
+            record_contradiction(held=False)
+            return _err(
+                "verdict_contradiction",
+                f"disposition {disposition} says the activity is not harmful, "
+                f"but severity {severity} says it is. Severity is how harmful "
+                "the situation is, so the two cannot both stand. If the "
+                "situation is harmful (an attack, or an impact on users or "
+                "services that is still happening) use suspicious, or "
+                "true_positive when the evidence shows it is malicious. If it "
+                f"is not harmful, lower the severity to medium or below.",
+                suggestions=[verdict_contract()])
+        record_contradiction(held=True)
+        contradiction_held = True
+        disposition = "needs_more_info"
+        unknowns_list.append(
+            f"the verdict named the activity harmless ({'benign or false positive'}) "
+            f"yet rated it {severity} severity; one of the two is wrong, so the "
+            "disposition is held at needs_more_info")
     # Evidence-shape cap (I3). A committed verdict whose every cited source
     # came back empty or thin is refused once, so the agent runs one coverage
     # round. A second committed attempt on thin evidence is capped at
     # needs_more_info, and the cap says which evidence was thin.
-    from ._citation_validator import get_turn_evidence  # noqa: PLC0415
-    evidence_ctx = get_turn_evidence()
     # NOC scaffold: read the content before concluding on an install, never
     # call a blackhole that drops the asked-about traffic benign, and name the
     # install task the diff attributes the change to (see _noc_scaffold).
@@ -2092,6 +2129,7 @@ def emit_verdict(
     # needs_more_info is accepted as the model's considered answer.
     if (evidence_ctx is not None and disposition == "needs_more_info"
             and ids_valid and cited and evidence_ctx.undecided_refusals() == 0
+            and not contradiction_held
             and numeric and confidence >= 0.5):
         from ._citation_validator import unchecked_ready_sources  # noqa: PLC0415
         registry = evidence_ctx.valid_ids()

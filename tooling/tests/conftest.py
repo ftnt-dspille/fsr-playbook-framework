@@ -77,9 +77,15 @@ os.environ.setdefault("FSRPB_DB", str(DB))
 CORPUS = REPO.parent / "FSRPlaybookConversion" / "pb_examples" / "all_fsr_evoke_playbooks.json"
 
 # Repo root must be on path for `fsr_playbooks.*`; python/ for `probes.*`,
-# `store.*`, `cli`, `agent.*`, `evals.*`, `recipes.*`, `chat_review`.
+# `store.*`, `cli`, `agent.*`, `evals.*`, `recipes.*`, `chat_review`; web/ for
+# `backend.*` (imported to prove the web backend reads the SAME system-prompt
+# loader -- single source of truth). web/ is not itself a package, so it must
+# be on the path for `backend` to resolve as a top-level import; without it the
+# tooling gate went red in a clean/container run where CWD did not supply it.
+WEB = REPO / "web"
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(PYTHON))
+sys.path.insert(0, str(WEB))
 
 
 @pytest.fixture(scope="session")

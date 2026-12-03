@@ -15,10 +15,11 @@ Playbooks emitted::
     >> <Label> > Init Macros   creates the last-pull-time macro if missing
     >  <Label> > Fetch         Start carries the wizard's configuration form,
                                "Configuration" set_variable, macro read,
-                               "Set Time Configuration" then "Set Window" (a
-                               set_variable step cannot read a var it sets
-                               itself), "Fetch" step (REST stand-in or the
-                               spec's connector operation), "Save Result"
+                               "Set Time Configuration" (reads the macro
+                               directly: a set_variable step cannot read a
+                               var it sets itself), "Fetch" step (REST
+                               stand-in or the spec's connector operation),
+                               "Save Result"
        <Label> > Ingest        env_setup -> Return Sample for the Data Mapping
                                preview; else "Create Record" (bulk upsert keyed
                                on the module's natural key), then advance the
@@ -465,14 +466,14 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                  "last_pull_time": "{% if vars.request.env_setup or not vars.steps.Get_Macro_Value.data['hydra:member'] "
                                    "or vars.steps.Get_Macro_Value.data['hydra:member'][0].value == '0' %}{% else %}"
                                    "{{ vars.steps.Get_Macro_Value.data['hydra:member'][0].value }}{% endif %}",
-             }, "next": "Set Window"},
-            {"name": "Set Window", "type": "set_variable",
-             "comment": "Its own step because a set_variable step cannot read a var it sets itself "
-                        "(the Defender collection found every pull fell back to the backfill when "
-                        "window_from read last_pull_time in the same step).",
-             "vars": {"window_from": "{% if vars.last_pull_time %}{{ vars.last_pull_time }}{% else %}"
-                                     f"{{{{ arrow.utcnow().shift(days=-(vars.backfill_days|int)).format('{spec.time_format}') }}}}{{% endif %}}"},
-             "next": "Fetch"},
+                 # Read the macro lookup directly: a set_variable step's sibling vars (last_pull_time)
+                 # are not visible to each other in the same step, so reading them here fell back to
+                 # the backfill on every run.
+                 "window_from": "{% if vars.request.env_setup or not vars.steps.Get_Macro_Value.data['hydra:member'] "
+                                "or vars.steps.Get_Macro_Value.data['hydra:member'][0].value == '0' %}"
+                                f"{{{{ arrow.utcnow().shift(days=-(vars.backfill_days|int)).format('{spec.time_format}') }}}}"
+                                "{% else %}{{ vars.steps.Get_Macro_Value.data['hydra:member'][0].value }}{% endif %}",
+             }, "next": "Fetch"},
             fetch_step,
             *([{"name": "Paging Plan", "type": "set_variable",
                 "comment": "The window's true total (from the first page) and the offsets of the "

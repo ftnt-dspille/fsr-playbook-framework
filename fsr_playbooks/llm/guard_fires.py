@@ -94,6 +94,8 @@ MECHANISMS: dict[str, Mechanism] = dict([
     _m("noc.benign_over_blackhole", DISPATCH_REFUSAL, "benign verdict while a blackhole route among the newest objects drops traffic"),
     _m("noc.benign_capped", LOOP_ACTION, "second benign over a blackhole: disposition held at suspicious"),
     _m("noc.install_task_attached", LOOP_ACTION, "verdict omitted the install task the diff attributes the change to; a grounded finding names it"),
+    _m("tools.verdict_contradiction", DISPATCH_REFUSAL, "benign or false_positive verdict carrying high or critical severity; refused once"),
+    _m("tools.verdict_contradiction_held", LOOP_ACTION, "second contradictory verdict: disposition held at needs_more_info with the contradiction in unknowns"),
     _m("turn.budget_ask", CAP, "tool-round budget spent; continue-or-stop card"),
     # Connector-side offer salvage lives in the connector's own registry
     # (connector-fsr-agentic-assistant/ops_offers.py) and rides the same list.
