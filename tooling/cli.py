@@ -4268,6 +4268,170 @@ def cmd_generate_recipe(args: argparse.Namespace) -> int:
     return 1 if fails else 0
 
 
+# -- connector completeness audit ---------------------------------------------
+
+FIELD_MAPPING_DOC_NAMES = (
+    "field-mapping.md", "FIELD-MAPPING.md", "ingestion-field-mapping.md",
+)
+
+
+def _audit_mock_registry(repo: Path) -> dict[str, str]:
+    """Parse the ``MOCK_FIXTURES`` registry out of mocks/__init__.py, if any.
+
+    The entra-id pattern: a literal dict mapping op name -> fixture path, read
+    with ast (no import -- the module may pull test-only deps).
+    """
+    import ast
+
+    init = repo / "mocks" / "__init__.py"
+    if not init.exists():
+        return {}
+    try:
+        tree = ast.parse(init.read_text())
+    except SyntaxError:
+        return {}
+    for node in ast.walk(tree):
+        values = None
+        if isinstance(node, ast.Assign):
+            values = [t for t in node.targets if isinstance(t, ast.Name) and t.id == "MOCK_FIXTURES"]
+        elif isinstance(node, ast.AnnAssign):
+            values = [node.target] if isinstance(node.target, ast.Name) and node.target.id == "MOCK_FIXTURES" else []
+        if values and isinstance(node.value, ast.Dict):
+            out = {}
+            for k, v in zip(node.value.keys, node.value.values):
+                try:
+                    out[ast.literal_eval(k)] = ast.literal_eval(v)
+                except Exception:  # noqa: BLE001 -- a non-literal key means an unreadable registry
+                    return {}
+            return out
+    return {}
+
+
+def _audit_repo(repo: Path) -> dict:
+    """Score one connector repo against the completeness standard.
+
+    Checks (the entra-id repo is the reference): a success fixture per info.json
+    operation, error fixtures, offline tests that use the mock registry, pydantic
+    response models, an ingestion spec, docs including a field-mapping doc, and
+    real screenshots (any PNG that is not a connector icon).
+    """
+    info_path = repo / "info.json"
+    if not info_path.exists():
+        return {"repo": repo.name, "error": "no info.json"}
+    try:
+        info = json.loads(info_path.read_text())
+    except ValueError as exc:
+        return {"repo": repo.name, "error": f"info.json unreadable: {exc}"}
+    ops = [o.get("operation") for o in info.get("operations", []) if o.get("operation")]
+    registry = _audit_mock_registry(repo)
+    error_fixtures = sorted((repo / "mocks" / "errors").glob("*.json")) if (repo / "mocks" / "errors").exists() else []
+    tests = sorted((repo / "tests").glob("test_*.py")) if (repo / "tests").exists() else []
+    mocks_in_tests = any("MOCK_FIXTURES" in t.read_text() or "from mocks" in t.read_text() or "import mocks" in t.read_text() for t in tests)
+    pydantic_files = []
+    for py in repo.rglob("*.py"):
+        rel = py.relative_to(repo)
+        if ".venv" in rel.parts or "build" in rel.parts:
+            continue
+        if rel.parts[0] == "tests" or rel.name.startswith("test_") or rel.name == "conftest.py":
+            continue
+        try:
+            text = py.read_text(errors="replace")
+        except OSError:
+            continue
+        if "from pydantic import" in text or "from pydantic " in text:
+            pydantic_files.append(str(rel))
+    has_ingestion = any((
+        (repo / "playbooks" / "ingestion_spec.py").exists(),
+        (repo / "tools" / "build_ingestion.py").exists(),
+        (repo / "playbooks" / "ingestion.json").exists(),
+    ))
+    field_mapping = any(
+        p.exists()
+        for p in [repo / "docs" / n for n in FIELD_MAPPING_DOC_NAMES] + [repo / n for n in FIELD_MAPPING_DOC_NAMES]
+    )
+    screenshots = [
+        p for p in repo.rglob("*.png")
+        if ".venv" not in str(p) and not p.name.lower().startswith("icon")
+    ]
+    docs_files = sorted((repo / "docs").glob("*")) if (repo / "docs").exists() else []
+    missing_success = sorted(set(ops) - set(registry))
+    extra = sorted(set(registry) - set(ops))
+    return {
+        "repo": repo.name,
+        "version": info.get("version"),
+        "ops": len(ops),
+        "mocks": {
+            "registry": bool(registry),
+            "success_fixtures": len(registry),
+            "missing_success": missing_success,
+            "not_an_op": extra,
+            "error_fixtures": len(error_fixtures),
+        },
+        "tests": {"files": len(tests), "use_mocks": mocks_in_tests},
+        "pydantic": {"files": pydantic_files},
+        "ingestion": "present" if has_ingestion else "absent",
+        "docs": {
+            "readme": (repo / "README.md").exists(),
+            "field_mapping": field_mapping,
+            "docs_dir_files": len(docs_files),
+        },
+        "screenshots": len(screenshots),
+    }
+
+
+AUDIT_GAPS = ("missing_success", "not_an_op")
+
+
+def _audit_lines(rep: dict) -> list[str]:
+    """Human-readable lines for one repo report, gaps first."""
+    if "error" in rep:
+        return [f"  {rep['repo']}: {rep['error']}"]
+    lines = []
+    mocks = rep["mocks"]
+    status = "ok" if (mocks["registry"] and not mocks["missing_success"]) else "gaps"
+    lines.append(f"{rep['repo']} {rep['version'] or '?'}: ops={rep['ops']} mocks={mocks['success_fixtures']}"
+                 f" ({status}) errors={mocks['error_fixtures']} tests={rep['tests']['files']}"
+                 f"{' (use mocks)' if rep['tests']['use_mocks'] else ''}"
+                 f" pydantic={len(rep['pydantic']['files'])} ingestion={rep['ingestion']}"
+                 f" field-mapping={'yes' if rep['docs']['field_mapping'] else 'NO'}"
+                 f" screenshots={rep['screenshots']}")
+    if mocks["missing_success"]:
+        lines.append(f"  missing success fixtures: {', '.join(mocks['missing_success'])}")
+    if mocks["not_an_op"]:
+        lines.append(f"  fixtures for unknown ops: {', '.join(mocks['not_an_op'])}")
+    if not rep["tests"]["use_mocks"] and rep["tests"]["files"]:
+        lines.append("  tests do not reference the mock registry")
+    if not rep["pydantic"]["files"]:
+        lines.append("  no pydantic response models")
+    if rep["ingestion"] == "absent":
+        lines.append("  no ingestion spec/playbook")
+    if not rep["docs"]["field_mapping"]:
+        lines.append("  no field-mapping doc (docs/field-mapping.md)")
+    if not rep["screenshots"]:
+        lines.append("  no screenshots (icon PNGs do not count)")
+    return lines
+
+
+def cmd_connector_audit(args: argparse.Namespace) -> int:
+    """Audit connector repos against the completeness standard (mocks for every
+    op, offline tests using them, pydantic response models, ingestion, docs
+    including a field-mapping doc, screenshots)."""
+    repos: list[Path] = [Path(p) for p in args.repos]
+    if args.root:
+        repos.extend(sorted(p.parent for p in Path(args.root).glob("*/info.json")))
+    if not repos:
+        print("no repos given (positional paths or --root)", file=sys.stderr)
+        return 2
+    reports = [_audit_repo(r) for r in repos]
+    if args.json:
+        print(json.dumps(reports, indent=1))
+        return 0
+    for rep in reports:
+        for line in _audit_lines(rep):
+            print(line)
+    return 0
+
+
 def cmd_validate_ingestion(args: argparse.Namespace) -> int:
     import os as _os
 
@@ -5860,6 +6024,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--info-json", default=None,
                     help="connector info.json path (auto-detected next to or above the playbook file if omitted)")
     sp.set_defaults(func=cmd_validate_ingestion)
+
+    sp = sub.add_parser(
+        "connector-audit",
+        help="score connector repos against the completeness standard (mocks per op, tests using them, pydantic models, ingestion, field-mapping doc, screenshots)",
+    )
+    sp.add_argument("repos", nargs="*", help="connector repo directories (with info.json)")
+    sp.add_argument("--root", default=None,
+                    help="scan every subdirectory of this root holding an info.json (e.g. ~/PycharmProjects/ConnectorsV2)")
+    sp.add_argument("--json", action="store_true", help="emit full reports as JSON")
+    sp.set_defaults(func=cmd_connector_audit)
 
     sp = sub.add_parser("decompile", help="FSR JSON -> YAML")
     sp.add_argument("input")
