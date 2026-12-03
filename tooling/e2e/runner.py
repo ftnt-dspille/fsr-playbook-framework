@@ -522,7 +522,7 @@ def _purge_by_query(client, module: str, where: dict, log, run_id: str) -> None:
                         for k, v in where.items()],
             "limit": 200}
     try:
-        r = client.session.post(client.base_url + f"/api/query/{module}",
+        r = client.session.post(client.base_url + f"/api/query/{module}?$limit=200",  # the box ignores the body limit (30-row page)
                                 json=body, verify=client.verify_ssl)
     except Exception:  # noqa: BLE001
         return

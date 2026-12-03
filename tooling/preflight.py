@@ -107,6 +107,12 @@ def inventory_from_collection(coll_entity: dict[str, Any]) -> Inventory:
     return inv
 
 
+def _query_url(client, entity: str, limit: int) -> str:
+    """The /api/query URL for ``entity``. The box ignores the body's ``limit`` and pages
+    results at 30 rows unless ``$limit`` is in the query string, so it goes in both."""
+    return f"{client.base_url}/api/query/{entity}?$showDeleted=true&$limit={int(limit)}"
+
+
 def _query_entity(client, entity: str, uuids: list[str]) -> list[dict]:
     """Single batched query: which of these uuids exist on the server,
     soft-deleted or live? Empty list short-circuits to a no-op."""
@@ -116,7 +122,7 @@ def _query_entity(client, entity: str, uuids: list[str]) -> list[dict]:
     # list value. Confirmed against 7.6.x: returns rows whose uuid is
     # in the list, including soft-deleted ones when $showDeleted=true.
     r = client.session.post(
-        f"{client.base_url}/api/query/{entity}?$showDeleted=true",
+        _query_url(client, entity, len(uuids)),
         json={
             "showDeleted": True,
             "logic": "AND",
@@ -209,7 +215,7 @@ def find_foreign_workflows(
     known = set(known_workflow_uuids)
     coll_iri = f"/api/3/workflow_collections/{coll_uuid}"
     r = client.session.post(
-        f"{client.base_url}/api/query/workflows?$showDeleted=true",
+        _query_url(client, "workflows", 1000),
         json={
             "showDeleted": True,
             "logic": "AND",
@@ -279,7 +285,7 @@ def find_name_collisions(
         if not names:
             continue
         r = client.session.post(
-            f"{client.base_url}/api/query/{entity}?$showDeleted=true",
+            _query_url(client, entity, max(len(names) * 4, 16)),
             json={
                 "showDeleted": True,
                 "logic": "AND",
