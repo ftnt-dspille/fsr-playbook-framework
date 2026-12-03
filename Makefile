@@ -174,7 +174,7 @@ lint: ## ruff lint (pyflakes F-rules) over fsr_playbooks + tooling
 # (Do NOT use `uv run --extra test` in the connector: it builds an isolated env
 #  without fsr_playbooks, so its whole suite errors on ModuleNotFound.)
 VENV_PY  := $(CURDIR)/.venv/bin/python
-# conn_main is THE connector checkout (release-ship, make loop and the box all run it).
+# conn_main is THE connector checkout (release-ship, make dev-ship and the box all run it).
 CONNECTOR_DIR ?= ../ConnectorsV2/conn_main
 
 # The eval harness registers the connector's triage tools (get_record,
