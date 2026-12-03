@@ -37,6 +37,42 @@ def test_missing_required_info_field_is_flagged(tmp_path):
     assert "INFO001" in _errors(tmp_path)
 
 
+def test_prose_annotation_is_flagged(tmp_path):
+    # The importer rejects a prose annotation with only the catch-all 'same
+    # name' error; the linter must catch it before a deploy is attempted.
+    for f in ("operations.py", "connector.py"):
+        (tmp_path / f).write_text((GOLDEN / f).read_text())
+    info = json.loads((GOLDEN / "info.json").read_text())
+    info["operations"][0]["annotation"] = "Fetch a random dad joke"
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    errors = _errors(tmp_path)
+    assert "INFO012" in errors
+    assert "INFO013" not in errors
+
+
+def test_annotation_shapes_from_the_install_sweep(tmp_path):
+    # Probe-proven on 8.0.1: a leading digit installs ('1_dad'), hyphens and
+    # non-ASCII are rejected, and the cap is exactly 100 characters.
+    for f in ("operations.py", "connector.py"):
+        (tmp_path / f).write_text((GOLDEN / f).read_text())
+    info = json.loads((GOLDEN / "info.json").read_text())
+    info["operations"][0]["annotation"] = "1_dad"
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    assert "INFO012" not in _errors(tmp_path)
+
+    info["operations"][0]["annotation"] = "get-dad-joke"
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    assert "INFO012" in _errors(tmp_path)
+
+    info["operations"][0]["annotation"] = "a" * 101
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    assert "INFO013" in _errors(tmp_path)
+
+    info["operations"][0]["annotation"] = "a" * 100
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    assert "INFO012" not in _errors(tmp_path) and "INFO013" not in _errors(tmp_path)
+
+
 def test_incremental_dispatch_resolves(tmp_path):
     (tmp_path / "info.json").write_text(json.dumps({
         "name": "t", "label": "T", "version": "1.0.0", "publisher": "P",

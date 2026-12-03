@@ -399,11 +399,46 @@ def check_config_fields_used(ctx: ConnectorCtx) -> Iterable[Issue]:
                     "host is hard-coded; keep a server field and read it", file=str(ctx.info_path))
 
 
+def check_info_annotation(ctx: ConnectorCtx) -> Iterable[Issue]:
+    """The importer's annotation model: a word of letters/digits/underscores, <= 100.
+
+    Rules are probe-proven by an install sweep on 8.0.1 and live in
+    pyfsr.models.ConnectorInfo (this repo must not import pyfsr, so the
+    regex is duplicated here on purpose -- keep the two in sync).
+    A bad annotation is rejected by the importer with only the catch-all
+    'Connector with same name is already active.'
+    """
+    annotation_re = re.compile(r"^[A-Za-z0-9_]+$")
+    ops = ctx.info.get("operations") or []
+    if not isinstance(ops, list):
+        return
+    for i, op in enumerate(ops):
+        if not isinstance(op, dict):
+            continue
+        name = op.get("operation") or f"operations[{i}]"
+        annotation = op.get("annotation")
+        if not (isinstance(annotation, str) and annotation.strip()):
+            continue  # absent or empty is treated as absent by the importer
+        if not annotation_re.match(annotation):
+            yield Issue("INFO012", Severity.ERROR,
+                        f"operation {name!r} annotation is {annotation!r} -- the importer requires a word of "
+                        "letters, digits and underscores (no spaces, hyphens or non-ASCII; a leading digit is "
+                        "fine), e.g. 'get_dad_joke'; anything else is rejected at import with the misleading "
+                        "'Connector with same name is already active.'",
+                        file=str(ctx.info_path))
+        elif len(annotation) > 100:
+            yield Issue("INFO013", Severity.ERROR,
+                        f"operation {name!r} annotation is {len(annotation)} characters -- the importer caps an "
+                        "annotation at exactly 100 (the longest annotation in the shipped corpus is 100)",
+                        file=str(ctx.info_path))
+
+
 # --------------------------- ALL_CHECKS ------------------------------------
 
 ALL_CHECKS = (
     check_info_required_fields,
     check_info_operations_shape,
+    check_info_annotation,
     check_dispatch_dict_present,
     check_dispatch_covers_info,
     check_dispatch_targets_exist,
