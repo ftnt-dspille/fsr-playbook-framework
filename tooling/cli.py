@@ -4330,7 +4330,9 @@ def _audit_repo(repo: Path) -> dict:
     mocks_dir = repo / "mocks"
     mock_files = sorted(mocks_dir.rglob("*.json")) if mocks_dir.exists() else []
     fix_live = repo / "fixtures" / "live"
+    fix_syn = repo / "fixtures" / "synthetic"
     live_files = sorted(fix_live.glob("*.json")) if fix_live.exists() else []
+    syn_files = sorted(fix_syn.glob("*.json")) if fix_syn.exists() else []
     live_errors = sorted((fix_live / "errors").glob("*.json")) if (fix_live / "errors").exists() else []
     error_fixtures = sorted((mocks_dir / "errors").glob("*.json")) if (mocks_dir / "errors").exists() else []
     if not error_fixtures:
@@ -4388,12 +4390,15 @@ def _audit_repo(repo: Path) -> dict:
     if registry:
         pattern, success_fixtures = "registry", len(registry)
         missing_success = sorted(set(ops) - set(registry))
-    elif live_files:
+    elif live_files or syn_files:
         # fixtures-live pattern (the fleet's most common): sanitised live
-        # captures named <op>.json with error fixtures under errors/, gated
-        # per-repo by tests/test_operation_coverage.py.
-        pattern, success_fixtures = "fixtures-live", len(live_files)
-        covered = {p.stem for p in live_files}
+        # captures named <op>.json, a fixtures/synthetic overlay for the ops a
+        # live vault cannot produce (registry.py documents each), error
+        # fixtures under errors/, gated per-repo by
+        # tests/test_operation_coverage.py.
+        pattern = "fixtures-live"
+        covered = {p.stem for p in live_files} | {p.stem for p in syn_files}
+        success_fixtures = len(live_files) + len([p for p in syn_files if p.name != "registry.py"])
         missing_success = [op for op in ops if op not in covered]
     elif mock_files:
         # fake-server pattern: conftest serves mocks/ over loopback HTTP; per-op

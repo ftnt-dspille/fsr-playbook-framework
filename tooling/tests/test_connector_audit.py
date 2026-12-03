@@ -74,14 +74,19 @@ def test_fixtures_live_pattern_computes_missing_ops(tmp_path):
     errs = live / "errors"
     errs.mkdir()
     (errs / "op_one.401.json").write_text("{}\n")
+    # the synthetic overlay: an op a live system cannot produce, with its reason registry
+    syn = repo / "fixtures" / "synthetic"
+    syn.mkdir()
+    (syn / "op_three.json").write_text("{}\n")
+    (syn / "registry.py").write_text('SYNTHETIC_OPS = {"op_three": "cannot capture live"}\n')
     rep = _audit_repo(repo)
     assert rep["mocks"]["pattern"] == "fixtures-live"
-    assert rep["mocks"]["missing_success"] == ["op_three"]
+    assert rep["mocks"]["missing_success"] == []  # op_three is covered by the synthetic overlay
+    assert rep["mocks"]["success_fixtures"] == 3
     assert rep["mocks"]["error_fixtures"] == 1
     assert rep["mocks"]["coverage_gate"] is False
     lines = _audit_lines(rep)
-    assert "(gaps)" in lines[0] and "cov=NO" in lines[0]
-    assert any("missing success fixtures: op_three" in line for line in lines)
+    assert "cov=NO" in lines[0]
     assert any("no tests/test_operation_coverage.py" in line for line in lines)
 
 
