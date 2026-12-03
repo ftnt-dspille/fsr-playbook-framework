@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -1235,7 +1236,17 @@ def decompile(fsr_json: dict[str, Any], db_path: Path) -> Collection:
 
     if "data" not in fsr_json or not fsr_json["data"]:
         raise ValueError("not an FSR WorkflowCollection JSON (missing data[])")
-    coll = as_record_list(fsr_json.get("data"), path="data")[0]
+    entries = as_record_list(fsr_json.get("data"), path="data")
+    if len(entries) > 1:
+        # A YAML document holds one collection; say so instead of losing
+        # the rest silently.
+        first_name = entries[0].get("name") if isinstance(entries[0], dict) else None
+        print(
+            f"warning: the export holds {len(entries)} collections; "
+            f"decompiling only the first ({first_name!r})",
+            file=sys.stderr,
+        )
+    coll = entries[0]
 
     playbooks: list[Playbook] = []
     for wf in as_record_list(coll.get("workflows"), path="collection.workflows"):

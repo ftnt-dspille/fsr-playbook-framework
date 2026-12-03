@@ -11,6 +11,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import copy
 import difflib
 import json
 import os
@@ -766,12 +767,13 @@ def cmd_push(args: argparse.Namespace) -> int:
       create            -- POST only. Fails with 409 if UUID/name collides
                           (live or soft-deleted).
       update            -- PUT only. Fails with 404 if no record.
-      upsert            -- POST to `/api/3/bulkupsert/workflow_collections`.
-                          NOTE: confirmed broken on FSR side (PHP 8 bugs
-                          in UpsertController.php at lines 89 and 258 --
-                          `array_key_exists` and array-index access used
-                          on stdClass). Works only for fresh creates with
-                          no existing match. Kept as opt-in for testing.
+      upsert            -- POST to `/api/3/bulkupsert/workflow_collections`
+                          (list-wrapped, items carry __unique). Creates
+                          fresh rows and updates live ones. A uuid that
+                          exists only in the recycle bin still fails
+                          (stdClass handling in UpsertController.php) --
+                          use safe (restores recycled rows first) or
+                          replace for that case.
       replace           -- clean-slate hard-purge then POST. ``safe``
                           mode handles all the recycle-bin cases that
                           historically required ``replace``; use this
@@ -794,14 +796,24 @@ def cmd_push(args: argparse.Namespace) -> int:
     if getattr(args, "url", None) or getattr(args, "user", None) or getattr(args, "password", None):
         _env._cached_cfg = None  # force re-read with updated env
 
+    raw = Path(args.input).read_text()
     if getattr(args, "instance", None):
         _client = _instance_client(args.instance)
         _env.get_client = lambda: _client  # push to the named instance
         _env.get_config().is_live = lambda: True  # type: ignore[method-assign]
-        args.db = str(_box_db(_client, Path(args.input).read_text()))
+        args.db = str(_box_db(_client, raw))
     elif _env.get_config().is_live() and not getattr(args, "no_box_catalog", False):
-        args.db = str(_box_db(_env.get_client(), Path(args.input).read_text()))
-    text = _push_input_text(Path(args.input).read_text(), Path(args.db))
+        args.db = str(_box_db(_env.get_client(), raw))
+
+    # A compiled export can hold several collections (the connector build
+    # merges them). The decompiler and this command each read only data[0],
+    # which silently dropped every later collection -- split and push each.
+    if not getattr(args, "_single_collection", False):
+        collections = _split_compiled_envelope(raw)
+        if collections is not None:
+            return _push_collections_individually(args, collections)
+
+    text = _push_input_text(raw, Path(args.db))
     result = compile_yaml(text, Path(args.db))
     if not result.ok:
         result = _autowarm_and_recompile(text, args, result)
@@ -861,15 +873,17 @@ def cmd_push(args: argparse.Namespace) -> int:
             return False, e
 
     def _upsert() -> tuple[bool, object]:
-        # Body is a single workflow_collection object (NOT a list, despite
-        # the "bulkupsert" name). Verified live 2026-05-03.
-        # Limitation: UpsertController.php:89 uses array_key_exists on a
-        # stdClass which crashes when an existing soft-deleted record
-        # matches by uuid/name. Caller should hard-purge first if that's
-        # the case -- see _purge_soft_deleted().
+        # Same body contract as safe mode's bulkupsert: a LIST of
+        # collections whose items carry the __unique hint (a bare object is
+        # walked as if it were the list and crashes on its string
+        # properties; without the hint the per-item upsert takes the create
+        # path on existing rows). No preflight here, so a uuid that exists
+        # only in the recycle bin still fails on the controller's stdClass
+        # handling -- use safe (restores recycled rows first) or replace.
         try:
             return True, client.post(
-                "/api/3/bulkupsert/workflow_collections", coll_entity,
+                "/api/3/bulkupsert/workflow_collections",
+                _bulkupsert_body(coll_entity),
             )
         except Exception as e:  # noqa: BLE001
             return False, e
@@ -1124,11 +1138,18 @@ def cmd_push(args: argparse.Namespace) -> int:
                     f"collection {coll_uuid}"
                 ), "FOREIGN_PRESENT"
 
-        # Bulkupsert. List-wrapped -- bare object hits line 258.
+        # Bulkupsert via _bulkupsert_body: list-wrapped, items carry the
+        # __unique hint so an existing collection row resolves as an update.
+        # Known 8.0.1 quirk (server-side): the update path re-creates the
+        # routes relation with fresh uuids -- annotating children with
+        # their @id does not prevent it (it 500s instead), so route uuids
+        # are not stable across safe re-pushes. Workflow/step uuids, the
+        # playbook URLs and every macro reference are unaffected; use
+        # --mode replace when route-uuid identity must be restored.
         try:
             r = client.session.post(
                 f"{client.base_url}/api/3/bulkupsert/workflow_collections",
-                json=[coll_entity],
+                json=_bulkupsert_body(coll_entity),
                 verify=client.verify_ssl, timeout=60,
             )
         except Exception as e:  # noqa: BLE001
@@ -1318,6 +1339,92 @@ def cmd_push(args: argparse.Namespace) -> int:
 
     if args.json and resp is not None:
         print(json.dumps(resp, indent=2))
+    return 0
+
+
+def _bulkupsert_body(coll_entity: dict) -> list[dict]:
+    """Body for POST /api/3/bulkupsert/workflow_collections.
+
+    The route walks a LIST of collections; a bare object is walked as if it
+    were the list and crashes on its string properties. Each item must also
+    carry the unique-field hint: the per-item upsert resolves an existing
+    row from the fields named in ``__unique``, and without the hint it falls
+    back to the module's registered constraint columns -- which are empty
+    for workflow_collections -- so it takes the create path and fails on the
+    uuid unique constraint. Live-verified on 8.0.1: a fully-live re-push
+    fails without the hint and upserts cleanly with it.
+
+    Workflow-group entries (editor notes / layout) lose their uuid here.
+    The upsert cascade re-inserts groups rather than linking them, so a
+    group uuid that already exists on the box fails the whole collection
+    push with a uuid unique-constraint 500. Group identity is cosmetic --
+    notes and layout render identically whatever uuid they carry.
+    """
+    coll = copy.deepcopy(coll_entity)
+    coll["__unique"] = ["uuid"]
+    for wf in coll.get("workflows", []):
+        for group in wf.get("groups", []):
+            group.pop("uuid", None)
+    return [coll]
+
+
+def _split_compiled_envelope(raw: str) -> list[dict] | None:
+    """Per-collection slices of a compiled multi-collection export.
+
+    Returns None unless raw is a compiled ``workflow_collections`` export
+    holding more than one collection.
+    """
+    if not raw.lstrip().startswith("{"):
+        return None
+    try:
+        src = json.loads(raw)
+    except ValueError:
+        return None
+    if not (isinstance(src, dict) and src.get("type") == "workflow_collections"):
+        return None
+    data = src.get("data")
+    if not isinstance(data, list) or len(data) <= 1:
+        return None
+    return data
+
+
+def _push_collections_individually(args: argparse.Namespace, collections: list[dict]) -> int:
+    """Push each collection of a merged compiled export on its own.
+
+    Every per-collection push runs the full cmd_push path (decompile,
+    compile against the box catalog, preflight, mode dispatch) against a
+    single-collection envelope, so nothing outside the named collection is
+    touched. Stops at the first failing collection.
+    """
+    import tempfile
+
+    total = len(collections)
+    for index, coll in enumerate(collections, 1):
+        print(f"push: collection {index}/{total}: {coll.get('name')}", file=sys.stderr)
+        fd, tmp = tempfile.mkstemp(suffix=".json")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump({"type": "workflow_collections", "data": [coll]}, fh)
+            ns = copy.copy(args)
+            # The parent already resolved the box and pointed _env.get_client
+            # at it, so the child push must NOT re-resolve the alias: the
+            # parent's get_config() has since loaded the repo .env into
+            # os.environ, and pyfsr's env-beats-registry rule then builds
+            # InstanceRegistry.load() as an env-only registry that no longer
+            # knows the alias ("unknown instance '<alias>'").
+            ns.instance = None
+            ns.input = tmp
+            ns._single_collection = True
+            rc = cmd_push(ns)
+        finally:
+            os.unlink(tmp)
+        if rc:
+            print(
+                f"push: collection {index}/{total} failed; remaining "
+                f"collections not pushed",
+                file=sys.stderr,
+            )
+            return rc if isinstance(rc, int) else 1
     return 0
 
 
