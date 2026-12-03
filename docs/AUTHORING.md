@@ -75,6 +75,49 @@ playbooks:
 - Each playbook needs exactly one trigger step (`start`, `start_on_create`, `start_on_update`, `start_on_delete`, or `api_endpoint`)
 - Steps are identified by `name:` (not `id:`). Use `name:` in `next:` and `branches:` references.
 
+## Triggers (how a playbook starts)
+
+Every playbook has exactly one trigger step, first in `steps:`. Pick it by what should start the playbook:
+
+| Starts when | `type:` | Keys |
+|---|---|---|
+| A record is created | `start_on_create` | `module`, optional `when:` filter |
+| A record is updated | `start_on_update` | `module`, optional `when:` (`op: changed` fires only when that field changed) |
+| A record is deleted | `start_on_delete` | `module`, optional `when:` |
+| Someone runs it from a record's Execute menu | `start` with `module:` | `button_label`, `run_mode: per_record` (default) or `once_for_all` |
+| Someone runs it from the designer (no record) | `start` without `module:` | none |
+| An HTTP call | `api_endpoint` | see `api_endpoint` |
+
+There is no `start_manual` or `start_scheduled`: a manual trigger is `start`, and a schedule runs a `start` playbook
+(schedule_playbook).
+
+```yaml
+- name: On Alert Created
+  type: start_on_create
+  module: alerts
+  when:
+    logic: AND
+    filters:
+      - field: name
+        op: like
+        value: "Agent Lab%"     # starts with; contains is "%text%"
+  next: Tag Alert
+```
+
+```yaml
+- name: On Status Change
+  type: start_on_update
+  module: alerts
+  when:
+    logic: AND
+    filters:
+      - field: status
+        op: changed
+```
+
+`when:` filters read the record after the write. Filter on string fields (or `op: changed`); a LIKE against a
+picklist field will not match.
+
 ## Step types
 
 | `type:` | Description | Key arguments |
