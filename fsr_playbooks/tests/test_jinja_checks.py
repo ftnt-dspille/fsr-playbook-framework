@@ -119,11 +119,19 @@ def test_ansible_filters_validate_clean():
         step_id="s", path="p") == []
 
 
-def test_ansible_tests_validate_clean():
+def test_ansible_tests_are_not_on_the_box():
+    # Ansible's tests are in the local catalog but not in the workflow engine:
+    # `is match(...)` failed at render on 8.0 ("No test named 'match' found").
+    # With the box's registry loaded it is an error; without one, advisory.
     assert "match" in _KNOWN_TESTS or "regex" in _KNOWN_TESTS
-    assert check_jinja(
+    issues = check_jinja(
         {"x": "{% if vars.host is match('web.*') %}y{% endif %}"},
-        step_id="s", path="p") == []
+        step_id="s", path="p")
+    if _LIVE_TESTS:
+        assert [i["severity"] for i in issues] == ["error"]
+        assert "fails at render time on the box" in issues[0]["message"]
+    else:
+        assert issues == []
 
 
 def test_unknown_filter_message_is_advisory():

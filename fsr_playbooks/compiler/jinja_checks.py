@@ -200,15 +200,30 @@ def check_jinja(value: Any, *, step_id: str, path: str,
     return findings
 
 
+# Filters that take a test name as a string argument, and where it sits in the call
+# (`x | select('equalto', 1)`, `x | selectattr('field', 'equalto', 1)`).
+_TEST_ARG_POSITION = {"select": 0, "reject": 0, "selectattr": 1, "rejectattr": 1}
+
+
 def _check_filter_names(ast: nodes.Node, step_id: str, path: str,
                         loc: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    for node, known, kind in (
-        *((n, _KNOWN_FILTERS, "filter") for n in ast.find_all(nodes.Filter)),
-        *((n, _KNOWN_TESTS, "test") for n in ast.find_all(nodes.Test)),
-    ):
-        name = node.name
+    # The box's own test registry, when harvested, is the whole truth for tests:
+    # Ansible's tests (match, search, regex, ...) are in the local catalog but
+    # are not registered in the workflow engine, so `is match(...)` compiled
+    # clean and failed at render (live-verified on 8.0).
+    known_tests = _LIVE_TESTS or _KNOWN_TESTS
+    named: list[tuple[str, frozenset[str], str]] = [
+        (n.name, _KNOWN_FILTERS, "filter") for n in ast.find_all(nodes.Filter)]
+    named += [(n.name, known_tests, "test") for n in ast.find_all(nodes.Test)]
+    # select/reject/selectattr/rejectattr name their test as a string argument.
+    for f in ast.find_all(nodes.Filter):
+        pos = _TEST_ARG_POSITION.get(f.name or "")
+        arg = f.args[pos] if pos is not None and len(f.args) > pos else None
+        if isinstance(arg, nodes.Const) and isinstance(arg.value, str):
+            named.append((arg.value, known_tests, "test"))
+    for name, known, kind in named:
         if not name or name in known or (kind, name) in seen:
             continue
         seen.add((kind, name))
