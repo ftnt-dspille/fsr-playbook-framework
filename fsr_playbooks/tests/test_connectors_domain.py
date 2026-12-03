@@ -37,6 +37,40 @@ def test_missing_required_info_field_is_flagged(tmp_path):
     assert "INFO001" in _errors(tmp_path)
 
 
+def test_unknown_keys_warn_with_did_you_mean(tmp_path):
+    # The importer silently ignores unknown keys, so a typo'd key installs
+    # cleanly and the intended setting never applies. The linter warns with
+    # a close-match suggestion instead of blocking.
+    for f in ("operations.py", "connector.py"):
+        (tmp_path / f).write_text((GOLDEN / f).read_text())
+    info = json.loads((GOLDEN / "info.json").read_text())
+    info["annotaion"] = "oops"  # top-level typo near 'annotation'? no -- near nothing top-level
+    info["publiser"] = "Acme"  # top-level typo of 'publisher'
+    info["operations"][0]["enable"] = False  # op-level typo of 'enabled' (8 shipped manifests carry it)
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    issues = {i.code: i for i in validate_connector(tmp_path) if i.severity == Severity.WARN}
+    assert "INFO014" in issues and "publiser" in issues["INFO014"].message and "'publisher'" in issues["INFO014"].message
+    assert "INFO015" in issues and "enable" in issues["INFO015"].message and "'enabled'" in issues["INFO015"].message
+
+
+def test_platform_keys_shipped_in_the_corpus_never_warn(tmp_path):
+    # Keys real manifests carry (generic-dispatch sentinels, ingestion blocks)
+    # are in the vocabulary and must stay silent.
+    for f in ("operations.py", "connector.py"):
+        (tmp_path / f).write_text((GOLDEN / f).read_text())
+    info = json.loads((GOLDEN / "info.json").read_text())
+    op = info["operations"][0]
+    op["handler_method"] = False
+    op["http_method"] = "GET"
+    op["visible"] = True
+    op["parameters"] = "list"
+    info["ingestion_supported"] = False
+    info["fsrMinCompatibility"] = "7.6.0"
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    warns = [i.message for i in validate_connector(tmp_path) if i.severity == Severity.WARN and "not a known" in i.message]
+    assert warns == [], warns
+
+
 def test_prose_annotation_is_flagged(tmp_path):
     # The importer rejects a prose annotation with only the catch-all 'same
     # name' error; the linter must catch it before a deploy is attempted.

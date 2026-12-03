@@ -13,6 +13,7 @@ Codes are grouped:
 from __future__ import annotations
 
 import ast
+import difflib
 import re
 from collections.abc import Iterable
 
@@ -433,12 +434,90 @@ def check_info_annotation(ctx: ConnectorCtx) -> Iterable[Issue]:
                         file=str(ctx.info_path))
 
 
+# --------------------------- known-key vocabulary ---------------------------
+# Every top-level and operation-level key observed across the 1081 shipped
+# connector manifests in the local corpus (and accepted by the importer).
+# Keys OUTSIDE these sets still install -- the importer ignores unknown keys,
+# which is exactly the trap: 'annotaion' or 'enable' installs cleanly and then
+# silently does nothing. So an unknown key is a WARN with a did-you-mean, not
+# an ERROR. Near-miss pairs ('enable' next to 'enabled', 'output' next to
+# 'output_schema') are deliberately NOT in the vocabulary so the guard fires
+# on them.
+
+KNOWN_INFO_KEYS = frozenset({
+    "name", "version", "label", "description", "publisher", "category",
+    "icon_small_name", "icon_large_name", "icon_medium_name", "icon_small",
+    "icon_large", "iconLarge", "configuration", "cs_compatible", "cs_approved",
+    "operations", "help_online", "ingestion_supported", "ingestion_modes",
+    "ingestion_preferences", "ingestion_config_schema", "ingest_mapping_template",
+    "contributor", "tags", "recordTags", "exported_tags", "fsrMinCompatibility",
+    "title", "subTitle", "metadata", "development", "published_date",
+    "publishedDate", "additional_information", "releaseNotes", "agentclass",
+    "mcpserverclass", "inputformat", "outputformat", "active", "system",
+    "vendor_version", "playbook_collections", "playbooks", "dependencies",
+    "type", "contents", "forked_from", "supportInfo", "local", "prerequisite",
+    "help", "help_file", "postInstallConfig", "date", "id", "snapshots",
+    "multi_configuration_allowed", "is_config_required", "buildNumber",
+    "requirements_installed", "rpm_full_name", "rpm_installed", "certified",
+    "previous_response_id", "status", "install_result", "config_count",
+    "remote_status", "installed", "created", "modified", "agent", "tools",
+})
+
+KNOWN_OPERATION_KEYS = frozenset({
+    "operation", "title", "description", "parameters", "annotation",
+    "category", "enabled", "output_schema", "api_output_schema",
+    "conditional_output_schema", "visible", "is_config_required", "open",
+    "handler_method", "http_method", "endpoint", "products", "tooltip",
+    "required", "editable", "function_category", "include_as_function",
+    "response_from_primary",
+})
+
+
+def _unknown_key_issues(kind: str, keys: set, known: frozenset, info_path: str, code: str):
+    for key in sorted(keys):
+        if key in known:
+            continue
+        near = difflib.get_close_matches(key, sorted(known), n=1, cutoff=0.8)
+        hint = f" Did you mean {near[0]!r}?" if near else ""
+        yield Issue(
+            code, Severity.WARN,
+            f"{kind} key {key!r} is not a known info.json key{hint} -- the importer "
+            "ignores unknown keys, so this installs cleanly and then silently does "
+            "nothing; if it is a typo, the intended setting is not applied",
+            file=info_path,
+        )
+
+
+def check_info_unknown_keys(ctx: ConnectorCtx) -> Iterable[Issue]:
+    """Warn on keys outside the shipped-corpus vocabulary.
+
+    The importer silently ignores unknown keys, so a typo'd key ('annotaion',
+    'enable') installs cleanly while the intended setting never applies. The
+    vocabularies above come from the shipped-connector corpus; anything new
+    the platform adds will warn until the vocabulary grows, which is the
+    right bias for a lint (WARN, not ERROR).
+    """
+    info_path = str(ctx.info_path)
+    yield from _unknown_key_issues("info.json", set(ctx.info), KNOWN_INFO_KEYS, info_path, "INFO014")
+    ops = ctx.info.get("operations") or []
+    if not isinstance(ops, list):
+        return
+    for i, op in enumerate(ops):
+        if not isinstance(op, dict):
+            continue
+        name = op.get("operation") or f"operations[{i}]"
+        yield from _unknown_key_issues(
+            f"operation {name!r}", set(op), KNOWN_OPERATION_KEYS, info_path, "INFO015"
+        )
+
+
 # --------------------------- ALL_CHECKS ------------------------------------
 
 ALL_CHECKS = (
     check_info_required_fields,
     check_info_operations_shape,
     check_info_annotation,
+    check_info_unknown_keys,
     check_dispatch_dict_present,
     check_dispatch_covers_info,
     check_dispatch_targets_exist,
