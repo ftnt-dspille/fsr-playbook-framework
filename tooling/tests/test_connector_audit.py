@@ -87,7 +87,7 @@ def test_fixtures_live_pattern_computes_missing_ops(tmp_path):
     assert rep["mocks"]["coverage_gate"] is False
     lines = _audit_lines(rep)
     assert "cov=NO" in lines[0]
-    assert any("no tests/test_operation_coverage.py" in line for line in lines)
+    assert any("no per-op coverage gate file" in line for line in lines)
 
 
 def test_server_pattern_counts_mock_files_and_conftest(tmp_path):

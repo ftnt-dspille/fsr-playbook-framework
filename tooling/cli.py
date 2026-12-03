@@ -4424,7 +4424,7 @@ def _audit_repo(repo: Path) -> dict:
         or "ThreadingHTTPServer" in text
         for text in test_texts
     )
-    cov_gate = (repo / "tests" / "test_operation_coverage.py").exists()
+    cov_gate = any((repo / "tests" / name).exists() for name in COVERAGE_GATE_NAMES)
     pydantic_files = []
     for py in repo.rglob("*.py"):
         rel = py.relative_to(repo)
@@ -4514,6 +4514,9 @@ def _audit_repo(repo: Path) -> dict:
 
 AUDIT_GAPS = ("missing_success", "not_an_op")
 
+#: test filenames the fleet uses for the per-operation coverage gate
+COVERAGE_GATE_NAMES = ("test_operation_coverage.py", "test_op_coverage.py", "test_fixture_gate.py")
+
 
 def _audit_lines(rep: dict) -> list[str]:
     """Human-readable lines for one repo report, gaps first."""
@@ -4539,7 +4542,7 @@ def _audit_lines(rep: dict) -> list[str]:
     if mocks["not_an_op"]:
         lines.append(f"  fixtures for unknown ops: {', '.join(mocks['not_an_op'])}")
     if mocks["pattern"] == "fixtures-live" and not mocks["coverage_gate"]:
-        lines.append("  no tests/test_operation_coverage.py gate over the fixtures")
+        lines.append("  no per-op coverage gate file over the fixtures")
     if mocks["pattern"] in ("server", "inline") and not rep["tests"]["use_mocks"]:
         lines.append("  mock fixtures exist but no test/conftest references them")
     if not rep["tests"]["use_mocks"] and rep["tests"]["files"]:
