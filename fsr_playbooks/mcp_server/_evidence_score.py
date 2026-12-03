@@ -689,6 +689,40 @@ def _reads_record(e: dict[str, Any], record_subject: str) -> bool:
         return False
 
 
+def reads_mounted_record(e: dict[str, Any], record_subject: str) -> bool:
+    """True when a registry entry is a plain read of the record the turn is
+    about: the record-read tool, aimed at the subject's own id. Structural only:
+    the tool's name and the call's arguments, never its result or the prose."""
+    subject = str(record_subject or "").strip().lower().rstrip("/").rsplit("/", 1)[-1]
+    if not subject or not isinstance(e, dict) or e.get("ok") is not True:
+        return False
+    if str(e.get("name") or "").split("#")[0].rsplit(".", 1)[-1] != "get_record":
+        return False
+    try:
+        return subject in json.dumps(e.get("args") or {}, default=str).lower()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def mark_alert_only_findings(findings: list[Any], registry: dict[str, dict[str, Any]],
+                             record_subject: str | None) -> list[Any]:
+    """Copies of ``findings`` where one whose every cited call is a plain read of
+    the mounted record carries ``alert_record_only: True``: nothing was looked up
+    beyond the record the analyst already has open, and the card says so. A
+    finding with any other cited call, or none, is left as it came."""
+    if not (record_subject or "").strip():
+        return findings
+    out: list[Any] = []
+    for f in findings:
+        ids = f.get("evidence") if isinstance(f, dict) else None
+        if (isinstance(ids, list) and ids
+                and all(reads_mounted_record(registry.get(str(i)) or {}, record_subject)
+                        for i in ids)):
+            f = {**f, "alert_record_only": True}
+        out.append(f)
+    return out
+
+
 def score_verdict(card: dict[str, Any], registry: dict[str, dict[str, Any]], *,
                   record_subject: str | None = None,
                   unchecked_sources: list[str] | None = None,

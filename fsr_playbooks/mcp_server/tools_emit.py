@@ -2175,6 +2175,12 @@ def emit_verdict(
     # X7: what would help an uncertain verdict, from the turn's facts.
     helps = (what_would_help(disposition, unknowns_list, evidence_ctx.valid_ids())
              if evidence_ctx is not None else [])
+    if evidence_ctx is not None:
+        from ..llm.session_state import current  # noqa: PLC0415
+        from ._evidence_score import mark_alert_only_findings  # noqa: PLC0415
+        findings = mark_alert_only_findings(
+            findings, {**evidence_ctx.prior_ids(), **evidence_ctx.valid_ids()},
+            current().autonomy_subject)
     card: dict[str, Any] = {
         "type": "verdict_card",
         "id": id,
