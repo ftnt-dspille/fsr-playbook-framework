@@ -14,6 +14,7 @@ ever returned, logged or echoed.
 from __future__ import annotations
 
 import datetime as _dt
+import time as _time
 from typing import Any
 
 from fsr_playbooks.llm.tool_result import source_gap_partial, tool_err
@@ -32,7 +33,7 @@ _PATHS = {
     "defined_tunnels": "/api/v2/cmdb/vpn.ipsec/phase1-interface",
     "interfaces": "/api/v2/monitor/system/interface",
 }
-_TIMEOUT_S = 15
+_STALE_RETRY_S = 4
 _MAX_ROWS = 100
 
 
@@ -96,7 +97,12 @@ def _gate_error(res: Any) -> _GateError:
     text = f"{res.get('message') or ''} {res.get('status') or ''}".lower()
     if code in ("unknown_connector", "stale_catalog", "connector_not_configured",
                 "config_not_available", "connector_unhealthy"):
-        if code in ("unknown_connector", "stale_catalog", "connector_not_configured"):
+        if code == "stale_catalog":
+            return _GateError("connector_not_configured",
+                              "The FortiGate v2 connector (fortigatev2) is "
+                              "installed but the connector catalog is still "
+                              "refreshing; repeat the call in a moment.")
+        if code in ("unknown_connector", "connector_not_configured"):
             return _GateError("connector_not_configured",
                               "The FortiGate v2 connector (fortigatev2) is not "
                               "installed or configured on this FortiSOAR instance.")
@@ -135,14 +141,24 @@ def _get(cfg: dict[str, Any], path: str, params: dict[str, Any] | None = None
     args: dict[str, Any] = {"endpoint": path, "method": "GET"}
     if params:
         args["query_params"] = dict(params)
-    try:
-        # The tool's own trace step is recorded by the host, not this raw op.
-        with mute_recording():
-            res = run_op(_FGT_CONNECTOR, _FGT_OP, args, config=cfg["name"],
-                         summarize=False)
-    except Exception:  # noqa: BLE001 -- never let a platform error carry detail
-        raise _GateError("transport_failed", "The firewall read could not be "
-                         "run through the platform.") from None
+    res: Any = None
+    for attempt in range(2):
+        try:
+            # The tool's own trace step is recorded by the host, not this raw op.
+            with mute_recording():
+                res = run_op(_FGT_CONNECTOR, _FGT_OP, args, config=cfg["name"],
+                             summarize=False)
+        except Exception:  # noqa: BLE001 -- never let a platform error carry detail
+            raise _GateError("transport_failed", "The firewall read could not "
+                             "be run through the platform.") from None
+        # A connector installed after the catalog was warmed is on the box but
+        # not yet in the catalog: the first call triggers the re-warm, so wait a
+        # moment and ask once more instead of calling it "not installed".
+        if (attempt == 0 and isinstance(res, dict)
+                and res.get("code") == "stale_catalog"):
+            _time.sleep(_STALE_RETRY_S)
+            continue
+        break
     if not isinstance(res, dict) or not res.get("ok"):
         raise _gate_error(res)
     body = res.get("data")
