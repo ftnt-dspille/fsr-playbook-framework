@@ -249,3 +249,88 @@ def test_window_from_cold_start_and_env_setup_read_the_backfill():
     assert _window_from_render([]) == "2026-11-23T12:00:00Z"
     assert _window_from_render([{"value": "0"}]) == "2026-11-23T12:00:00Z"
     assert _window_from_render([{"value": "2026-11-29T08:00:00Z"}], env_setup=True) == "2026-11-23T12:00:00Z"
+
+
+def _enrich_steps():
+    return [
+        {"name": "Lookup Owner", "type": "set_variable",
+         "vars": {"owner": "{{ vars.input.params.drafts[0].device }}"}, "next": "Decorate"},
+        {"name": "Decorate", "type": "set_variable",
+         "vars": {"enriched_records": "{{ vars.owner_reply | default([]) }}"},
+         "next": "author-must-not-wire-this"},
+    ]
+
+
+def test_enrichment_absent_by_default():
+    doc = yaml.safe_load(render_ingestion_yaml(_spec()))
+    assert [p["name"] for p in doc["playbooks"]] == [">> Acme EDR > Init Macros",
+                                                     "> Acme EDR > Fetch", "Acme EDR > Ingest"]
+    step = {s["name"]: s for s in doc["playbooks"][2]["steps"]}
+    assert step["Configuration"]["next"] == "Create Record"
+    assert "Enrich Records" not in step and "Adopt Enriched Records" not in step
+    assert "enrich" not in doc["exported_tags"]
+    _compile(_spec())
+
+
+def test_enrichment_wires_a_pre_create_reference():
+    doc = yaml.safe_load(render_ingestion_yaml(_spec(enrichment_steps=_enrich_steps())))
+    names = [p["name"] for p in doc["playbooks"]]
+    assert names == [">> Acme EDR > Init Macros", "> Acme EDR > Fetch",
+                     "> Acme EDR > Enrich", "Acme EDR > Ingest"]
+    assert "enrich" in doc["exported_tags"]
+
+    enrich = doc["playbooks"][2]
+    assert enrich["parameters"] == ["drafts"] and enrich["tags"][1:] == ["dataingestion", "enrich"]
+    estep = {s["name"]: s for s in enrich["steps"]}
+    assert estep["Start"]["next"] == "Lookup Owner"
+    assert estep["Start"]["inputVariables"] == [{"name": "drafts"}]
+    # the terminal hop is the template's, never the author's
+    assert estep["Decorate"]["next"] == "Return Enriched Records"
+    assert estep["Return Enriched Records"]["vars"]["records"] == (
+        "{% if vars.enriched_records is defined %}{{ vars.enriched_records }}{% else %}"
+        "{{ vars.input.params.drafts }}{% endif %}")
+
+    istep = {s["name"]: s for s in doc["playbooks"][3]["steps"]}
+    ref = istep["Enrich Records"]
+    assert ref["target"] == "> Acme EDR > Enrich"
+    assert ref["child_args"] == {"drafts": "{{ vars.incident_source_data }}"}
+    assert ref["apply_async"] is False and ref["pass_input_record"] is False
+    assert ref["next"] == "Adopt Enriched Records"
+    assert istep["Configuration"]["next"] == "Enrich Records"
+    fallback = istep["Adopt Enriched Records"]["vars"]["incident_source_data"]
+    assert ("vars.steps.Enrich_Records.records" in fallback
+            and "{% else %}" in fallback
+            and "vars.incident_source_data" in fallback)
+    assert istep["Adopt Enriched Records"]["next"] == "Create Record"
+    # Create Record itself is untouched: the adopt step overwrites the same var it reads
+    assert istep["Create Record"]["for_each"]["item"] == "{{ vars.incident_source_data }}"
+    assert istep["Create Record"]["next"] == "Update Last Pull Time"
+    # and the whole collection still compiles clean under the data-ingest ruleset
+    res = _compile(_spec(enrichment_steps=_enrich_steps()))
+    assert rs.detect_rulesets(res.fsr_json) == ["data-ingest"]
+    assert rs.validate(res.fsr_json, ["data-ingest"]) == []
+
+
+def test_enrichment_passthrough_when_nothing_set():
+    doc = yaml.safe_load(render_ingestion_yaml(_spec(enrichment_steps=[
+        {"name": "Probe Owner", "type": "set_variable", "vars": {"probe": True}},
+    ])))
+    enrich = {s["name"]: s for s in doc["playbooks"][2]["steps"]}
+    # a single author step: Start hops straight into it and it returns to the Return step
+    assert enrich["Start"]["next"] == "Probe Owner"
+    assert enrich["Probe Owner"]["next"] == "Return Enriched Records"
+    assert enrich["Return Enriched Records"]["vars"]["records"].endswith(
+        "{{ vars.input.params.drafts }}{% endif %}")
+
+
+@pytest.mark.parametrize("kw", [
+    {"enrichment_steps": [{"type": "set_variable"}]},                       # no name
+    {"enrichment_steps": [{"name": "Start"}]},                             # template's own step
+    {"enrichment_steps": [{"name": "Return Enriched Records"}]},           # template's own step
+    {"enrichment_steps": [{"name": "A"}, {"name": "A"}]},                   # duplicate names
+    {"enrichment_description": "without steps"},                           # description needs steps
+    {"enrichment_steps": ["nope"]},                                        # not a dict
+])
+def test_rejects_bad_enrichment_spec(kw):
+    with pytest.raises(ValueError):
+        _spec(**kw)
