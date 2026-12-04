@@ -48,6 +48,7 @@ CUT_TEXT_NOT_NEEDED: dict[str, str] = {
     "fmg_device": _RETURNS,
     "faz_search": _RETURNS,
     "edr_host": _RETURNS,
+    "fgt_state": _RETURNS,
     "siem_search": _RETURNS,
     "list_playbook_runs": _RETURNS,
     "plan_playbook": _RETURNS,
