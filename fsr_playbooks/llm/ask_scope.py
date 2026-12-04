@@ -57,8 +57,8 @@ def max_tool_calls(scope: str | None) -> int | None:
             ACT: ACT_MAX_TOOL_CALLS}.get(scope or "")
 
 #: The hunt surface and the prior-case sweep: what an investigation spends.
-_HUNT = frozenset({"edr_host", "faz_search", "fmg_device", "siem_search",
-                   "prior_cases"})
+_HUNT = frozenset({"edr_host", "faz_search", "fmg_device", "fgt_state",
+                   "siem_search", "prior_cases"})
 #: Cards that deliver a verdict, stage an action or offer a change.
 _DELIVERABLE_CARDS = frozenset({"verdict", "action", "playbook_offer",
                                 "enhancement_offer"})
