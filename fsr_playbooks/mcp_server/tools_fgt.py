@@ -5,11 +5,11 @@ alert's own text and from logs: nothing read what the firewall says NOW, so a
 verdict could not cite the tunnel's state. `fgt_state` reads it, in one call.
 
 Read-only by construction: it issues only `GET` requests, against a fixed list
-of FortiOS monitor / configuration-read paths, with the API token of a
-configured `fortigate-firewall` connector (the connector has no operation for
-IPsec or interface state, so the read goes straight to the firewall's REST
-API). The token is read from the platform configuration for the request and is
-never returned, logged or echoed; neither is the firewall's address.
+of FortiOS monitor / configuration-read paths, each run through the
+`fortigatev2` connector's generic REST operation (`execute_api_request`) by the
+platform. Only a connector operation receives its configuration decrypted, so
+the tool never handles the API token or the firewall's address, and neither is
+ever returned, logged or echoed.
 """
 from __future__ import annotations
 
@@ -20,8 +20,11 @@ from fsr_playbooks.llm.tool_result import source_gap_partial, tool_err
 from fsr_playbooks.mcp_server import _shared
 from fsr_playbooks.mcp_server._shared import mcp
 
-#: The connector whose configuration names the firewall and its API token.
-_FGT_CONNECTOR = "fortigate-firewall"
+#: The connector that reaches the firewall.
+_FGT_CONNECTOR = "fortigatev2"
+#: Its generic FortiOS REST operation (the connector holds the decrypted
+#: API key; a platform API read of the configuration only sees ciphertext).
+_FGT_OP = "execute_api_request"
 #: Every path this tool may read. A GET to anything else is refused.
 _PATHS = {
     "status": "/api/v2/monitor/system/status",
@@ -50,13 +53,14 @@ class _GateError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Which firewall: the connector configuration
+# Which firewall: a fortigatev2 connector configuration
 # ---------------------------------------------------------------------------
 def _configuration(client: Any, name: str) -> dict[str, Any]:
-    """The `fortigate-firewall` configuration to read (name or id; else the
-    default, else the only one), as {name, address, port, api_key, vdom,
-    verify_ssl}. Only configurations the calling analyst's teams can see are
-    considered. Raises `_GateError` when none fits."""
+    """The `fortigatev2` configuration to read (name or id; else the default,
+    else the only one), as {name}. Only configurations the calling analyst's
+    teams can see are considered. The configuration's address and API key are
+    never read here: the connector holds them (decrypted) and the read runs
+    inside its operation. Raises `_GateError` when none fits."""
     from fsr_playbooks.mcp_server.tools_execution import (
         _configured_rows,
         _resolve_config_id,
@@ -64,96 +68,91 @@ def _configuration(client: Any, name: str) -> dict[str, Any]:
 
     rows = _configured_rows(client)
     cid = _resolve_config_id(rows, _FGT_CONNECTOR, name)
+    configs = [c for r in rows if r.get("name") == _FGT_CONNECTOR
+               for c in (r.get("configuration") or []) if isinstance(c, dict)]
+    known = sorted({str(c.get("name")) for c in configs if c.get("name")})
     if not cid:
-        known = sorted({str(c.get("name")) for r in rows
-                        if r.get("name") == _FGT_CONNECTOR
-                        for c in (r.get("configuration") or [])
-                        if isinstance(c, dict) and c.get("name")})
-        if name:
+        if name and configs:
             raise _GateError(
                 "config_not_available",
                 f"No FortiGate configuration named {name!r}."
                 + (f" Configured: {', '.join(known)}." if known else ""))
         raise _GateError(
             "connector_not_configured",
-            "No FortiGate (fortigate-firewall) connector configuration is "
-            "available." + (f" Pick one of: {', '.join(known)}." if known else ""))
-    page = 1
-    while page and page <= 20:
-        r = client.session.get(
-            client.base_url + f"/api/integration/configuration/?format=json&page={page}",
-            verify=client.verify_ssl)
-        if getattr(r, "status_code", 0) != 200:
-            break
-        body = r.json()
-        items = (body.get("data", body.get("results")) if isinstance(body, dict)
-                 else body)
-        for it in items or []:
-            if isinstance(it, dict) and str(it.get("config_id")) == cid:
-                cfg = it.get("config") or {}
-                if not cfg.get("address") or not cfg.get("api_key"):
-                    raise _GateError(
-                        "connector_not_configured",
-                        f"FortiGate configuration {it.get('name')!r} has no "
-                        "address or API key.")
-                return {"name": it.get("name") or name, "address": cfg["address"],
-                        "port": cfg.get("port"), "api_key": cfg["api_key"],
-                        "vdom": cfg.get("vdom") or "root",
-                        "verify_ssl": bool(cfg.get("verify_ssl", True))}
-        body_next = body.get("nextPage") if isinstance(body, dict) else None
-        page = page + 1 if body_next else 0
-    raise _GateError("config_not_available",
-                     "The FortiGate configuration could not be read.")
+            "The FortiGate v2 connector (fortigatev2) is not installed or has "
+            "no configuration on this FortiSOAR instance, so the firewall "
+            "cannot be read." + (f" Pick one of: {', '.join(known)}." if known else ""))
+    match = next((c for c in configs
+                  if str(c.get("config_id") or c.get("id") or c.get("uuid")) == cid), {})
+    return {"name": match.get("name") or name or cid}
 
 
-def _base_url(cfg: dict[str, Any]) -> str:
-    addr = str(cfg["address"]).strip().rstrip("/")
-    if "://" not in addr:
-        addr = "https://" + addr
-    port = cfg.get("port")
-    tail = addr.split("://", 1)[1]
-    return addr if (not port or ":" in tail) else f"{addr}:{port}"
+def _gate_error(res: Any) -> _GateError:
+    """A failed `run_op` answer as a `_GateError` with OUR wording: the
+    connector's own message can name the firewall's address, so only its class
+    (HTTP status, unauthorized, TLS, timeout) is carried over."""
+    res = res if isinstance(res, dict) else {}
+    code = str(res.get("code") or "")
+    text = f"{res.get('message') or ''} {res.get('status') or ''}".lower()
+    if code in ("unknown_connector", "stale_catalog", "connector_not_configured",
+                "config_not_available", "connector_unhealthy"):
+        if code in ("unknown_connector", "stale_catalog", "connector_not_configured"):
+            return _GateError("connector_not_configured",
+                              "The FortiGate v2 connector (fortigatev2) is not "
+                              "installed or configured on this FortiSOAR instance.")
+        return _GateError(code, "The FortiGate connector configuration is not "
+                          "usable (check its health in FortiSOAR).")
+    if "unauthorized" in text or "401" in text or "403" in text or "wrong api key" in text:
+        return _GateError("op_request_rejected",
+                          "The firewall refused the API token: the token lacks "
+                          "read access to this data.", 401)
+    if "ssl" in text or "certificate" in text:
+        return _GateError("transport_failed", "TLS handshake with the firewall "
+                          "failed (certificate not trusted).")
+    if code in ("transport_failed", "agent_timeout") or any(
+            t in text for t in ("timed out", "did not send", "invalid endpoint",
+                                "connection")):
+        return _GateError("transport_failed", "The firewall did not answer.")
+    if "not found" in text or "404" in text:
+        return _GateError("op_request_rejected",
+                          "The firewall has no such resource (HTTP 404).", 404)
+    if code in ("upstream_error",) or "500" in text:
+        return _GateError("upstream_error", "The firewall answered with a "
+                          "server error.", 500)
+    return _GateError("op_request_rejected", "The firewall read was rejected.")
 
 
 def _get(cfg: dict[str, Any], path: str, params: dict[str, Any] | None = None
          ) -> dict[str, Any]:
-    """One GET against the firewall. Returns the parsed JSON body or raises
-    `_GateError`; nothing in the error carries the address or the token."""
-    import requests  # lazy: only a live read needs it
+    """One GET against the firewall, run as the `fortigatev2` connector's
+    generic REST operation through the platform. Returns the parsed FortiOS body
+    or raises `_GateError`; nothing in the error carries the address or the
+    token (the connector alone holds them)."""
+    from fsr_playbooks.execution_api import mute_recording, run_op
 
     if path not in _PATHS.values():  # the read-only allowlist
         raise _GateError("op_request_rejected", "Path is not readable.")
-    q = {"vdom": cfg["vdom"], **(params or {})}
+    args: dict[str, Any] = {"endpoint": path, "method": "GET"}
+    if params:
+        args["query_params"] = dict(params)
     try:
-        resp = requests.get(
-            _base_url(cfg) + path, params=q, timeout=_TIMEOUT_S,
-            headers={"Authorization": f"Bearer {cfg['api_key']}"},
-            verify=cfg["verify_ssl"])
-    except requests.exceptions.SSLError:
-        raise _GateError("transport_failed", "TLS handshake with the firewall "
-                         "failed (certificate not trusted).") from None
-    except requests.exceptions.RequestException as exc:
-        raise _GateError("transport_failed", "The firewall did not answer "
-                         f"({type(exc).__name__}).") from None
-    if resp.status_code in (401, 403):
-        raise _GateError("op_request_rejected",
-                         "The firewall refused the API token (HTTP "
-                         f"{resp.status_code}): the token lacks read access to "
-                         "this data.", resp.status_code)
-    if resp.status_code >= 500:
-        raise _GateError("upstream_error",
-                         f"The firewall answered HTTP {resp.status_code}.",
-                         resp.status_code)
-    if resp.status_code != 200:
-        raise _GateError("op_request_rejected",
-                         f"The firewall answered HTTP {resp.status_code}.",
-                         resp.status_code)
-    try:
-        body = resp.json()
-    except ValueError:
+        # The tool's own trace step is recorded by the host, not this raw op.
+        with mute_recording():
+            res = run_op(_FGT_CONNECTOR, _FGT_OP, args, config=cfg["name"],
+                         summarize=False)
+    except Exception:  # noqa: BLE001 -- never let a platform error carry detail
+        raise _GateError("transport_failed", "The firewall read could not be "
+                         "run through the platform.") from None
+    if not isinstance(res, dict) or not res.get("ok"):
+        raise _gate_error(res)
+    body = res.get("data")
+    if isinstance(body, dict) and isinstance(body.get("data"), dict) \
+            and "results" not in body:
+        body = body["data"]
+    if not isinstance(body, dict):
         raise _GateError("upstream_error", "The firewall's answer was not "
-                         "JSON.") from None
-    return body if isinstance(body, dict) else {"results": body}
+                         "usable.")
+    return body
 
 
 # ---------------------------------------------------------------------------
