@@ -146,6 +146,7 @@ from .tools_execution import (
     push_playbook,
     run_op,
 )
+from .tools_fgt import fgt_state
 
 # Jinja tools
 from .tools_find import find
@@ -324,6 +325,7 @@ __all__ = [
     "faz_search",
     "fmg_device",
     "edr_host",
+    "fgt_state",
     # Retired per-axis hunt helpers (dispatchable, never advertised)
     "siem_events_for_incident",
     "siem_raw_query",

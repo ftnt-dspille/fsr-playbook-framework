@@ -16,6 +16,7 @@ HUNT_TOOLS: tuple[str, ...] = (
     "faz_search",
     "fmg_device",
     "edr_host",
+    "fgt_state",
 )
 
 # Per-axis hunt helpers → the merged hunt tool that replaced each (#69, B3a).
