@@ -1,3 +1,19 @@
+---
+title: FSR Playbook Studio — Project Guide
+category: operations
+status: reference
+source: hand-written
+topics:
+- setup
+- development
+- testing
+- deployment
+- connectors
+canonical: false
+summary: Developer setup, commands (verify/test/e2e/dev), repo layout, connector cycle,
+  conventions, pointers.
+---
+
 # CLAUDE.md -- fsr-playbook-framework
 
 @AGENTS.md
