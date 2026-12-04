@@ -137,3 +137,70 @@ def test_prior_calls_are_citable_and_nothing_else(ev):
     ev.add_prior(prior_evidence(_history()))
     assert "gate1" not in ev.valid_ids()      # not this turn's coverage, pivots or score
     assert cv.TurnEvidence.from_dict(ev.to_dict()).prior_ids() == ev.prior_ids()
+
+
+# ------------------------------------------------- alert-record-only findings
+from fsr_playbooks.llm import session_state  # noqa: E402
+
+SUBJECT = "/api/3/alerts/6f1d2c3a-0000-4000-8000-00000000abcd"
+
+
+@pytest.fixture()
+def mounted(ev):
+    session_state.update(autonomy_subject=SUBJECT)
+    yield ev
+    session_state.update(autonomy_subject=None)
+
+
+def _two(ev_a, ev_b=None):
+    return emit_verdict(
+        disposition="suspicious", severity="high", confidence=0.7,
+        summary="An ongoing outage.", unknowns=["why the selector changed"],
+        findings=[{"claim": "the export lists six flaps", "evidence": list(ev_a)},
+                  {"claim": "the gate logged the drop", "evidence": list(ev_b or ev_a)}])
+
+
+def test_a_finding_resting_only_on_the_mounted_record_is_flagged(mounted):
+    cv.register_tool_result("rec2", "get_record", True,
+                            {"module": "alerts", "uuid": SUBJECT.rsplit("/", 1)[-1].upper()},
+                            RECORD)
+    mounted.register("rec3", "get_record", True, {"iri": SUBJECT})
+    r = _two(["rec3"])
+    assert r["ok"] is True, r
+    assert [f.get("alert_record_only") for f in r["card"]["findings"]] == [True, True]
+    assert _two(["rec2"])["card"]["findings"][0]["alert_record_only"] is True
+
+
+def test_a_finding_with_a_lookup_beside_the_record_is_not_flagged(mounted):
+    mounted.register("rec3", "get_record", True, {"iri": SUBJECT})
+    mounted.register("gate9", "run_op", True,
+                     {"connector": "fortigate-firewall", "op": "get_system_events"})
+    r = _two(["rec3", "gate9"], ["gate9"])
+    assert r["ok"] is True, r
+    assert all("alert_record_only" not in f for f in r["card"]["findings"])
+
+
+def test_a_read_of_another_record_is_a_lookup_not_the_alert(mounted):
+    mounted.register("rec4", "get_record", True, {"iri": "/api/3/assets/other"})
+    r = _two(["rec4"])
+    assert r["ok"] is True
+    assert all("alert_record_only" not in f for f in r["card"]["findings"])
+
+
+def test_each_finding_is_judged_on_its_own_ids(mounted):
+    mounted.register("rec3", "get_record", True, {"iri": SUBJECT})
+    mounted.register("gate9", "run_op", True, {"connector": "x", "op": "y"})
+    r = _two(["rec3"], ["gate9"])
+    assert [f.get("alert_record_only") for f in r["card"]["findings"]] == [True, None]
+
+
+def test_an_earlier_turns_read_of_the_record_counts(mounted):
+    mounted.add_prior({"old1": {"name": "get_record", "ok": True, "args": {"iri": SUBJECT}}})
+    r = _two(["old1"])
+    assert r["ok"] is True and r["card"]["findings"][0]["alert_record_only"] is True
+
+
+def test_no_mounted_record_means_no_label(ev):
+    # rec1 is a get_record, but the turn has no subject: nothing to call "the alert".
+    r = _verdict("suspicious", "high")
+    assert r["ok"] is True and "alert_record_only" not in r["card"]["findings"][0]
