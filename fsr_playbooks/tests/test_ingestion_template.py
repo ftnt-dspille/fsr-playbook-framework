@@ -287,7 +287,7 @@ def test_enrichment_wires_a_pre_create_reference():
     # the terminal hop is the template's, never the author's
     assert estep["Decorate"]["next"] == "Return Enriched Records"
     assert estep["Return Enriched Records"]["vars"]["records"] == (
-        "{% if vars.enriched_records is defined %}{{ vars.enriched_records }}{% else %}"
+        "{% if vars.enriched_records | default([], true) %}{{ vars.enriched_records }}{% else %}"
         "{{ vars.input.params.drafts }}{% endif %}")
 
     istep = {s["name"]: s for s in doc["playbooks"][3]["steps"]}
