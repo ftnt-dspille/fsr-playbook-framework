@@ -167,3 +167,14 @@ The rule (`_tier_for_run_op`, and the same check in `run_op`'s confirm gate):
 
 The decision is on the command's structure, never on the model's prose. Tests:
 `tests/test_readonly_command_tier.py`.
+
+## Retirement switch
+
+`FSR_GUARDS_OFF` (comma separated; `verdict_first` or `tools.verdict_first`,
+and `PromisedActionGuard`) turns the named guard off for a run without deleting
+it. Default is every guard on. Any other name raises `UnknownGuardError` when
+the turn starts, so a typo cannot pass as a default run. Every turn's
+`turn_inputs` frame carries `guards_off` (empty on a default run), read by
+`harness.frames.turn_inputs`, so an eval result is never mistaken for a default
+one. It exists so a guard's retirement is decided by comparing a sweep with and
+without it. Never set it on a box.

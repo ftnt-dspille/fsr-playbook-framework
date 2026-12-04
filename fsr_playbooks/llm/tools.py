@@ -2053,6 +2053,9 @@ def verdict_first_refusal(name: str, args: dict[str, Any] | None) -> dict[str, A
     attempt goes through (a model that will not card a verdict is not
     deadlocked)."""
     from . import ask_scope
+    from .guard_fires import guard_enabled
+    if not guard_enabled("tools.verdict_first"):
+        return None
     if ask_scope.current_scope() != ask_scope.INVESTIGATE:
         return None
     args = args or {}

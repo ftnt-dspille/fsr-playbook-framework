@@ -10,11 +10,15 @@ offer.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 from fsr_playbooks.harness import frames
 from fsr_playbooks.llm.anthropic_provider import AnthropicProvider
+from fsr_playbooks.llm.guard_fires import UnknownGuardError
 from fsr_playbooks.llm.provider import Message, TurnInputsEvent, UsageEvent
 
 # `fsr_playbooks/tests` is not a package: load the fake-client fixtures by path.
@@ -98,3 +102,26 @@ def test_a_frame_with_junk_fields_reads_defensively():
     got = frames.turn_inputs([{"type": "turn_inputs", "tools": ["a", 3, None],
                               "slices": ["x", {"name": "n", "chars": 1}]}])
     assert got["tools"] == ["a"] and got["slices"] == [{"name": "n", "chars": 1}]
+
+
+def test_default_run_records_no_guards_off(monkeypatch):
+    monkeypatch.delenv("FSR_GUARDS_OFF", raising=False)
+    assert _events({})[0].guards_off == []
+
+
+def test_switched_off_guards_are_in_the_turn_trace(monkeypatch):
+    monkeypatch.setenv("FSR_GUARDS_OFF", "verdict_first,PromisedActionGuard")
+    first = _events({})[0]
+    assert first.guards_off == ["PromisedActionGuard", "tools.verdict_first"]
+    frame = {"type": "turn_inputs", **dataclasses.asdict(first)}
+    assert frames.turn_inputs({"transcript": [frame]})["guards_off"] == first.guards_off
+
+
+def test_unknown_guard_name_is_refused_loudly(monkeypatch):
+    monkeypatch.setenv("FSR_GUARDS_OFF", "verdict_frist")
+    with pytest.raises(UnknownGuardError):
+        _events({})
+    # A real guard that is not switchable is refused too.
+    monkeypatch.setenv("FSR_GUARDS_OFF", "VerdictDeliveryGuard")
+    with pytest.raises(UnknownGuardError):
+        _events({})

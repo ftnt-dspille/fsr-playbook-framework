@@ -145,6 +145,9 @@ def turn_inputs(transcript: Any) -> dict | None:
         # "" on an unscoped turn, and on a transcript stored before the field.
         "scope": str(f.get("scope") or ""),
         "language": str(f.get("language") or ""),
+        # Guards the run switched off (`FSR_GUARDS_OFF`); [] on a default run
+        # and on a transcript stored before the field.
+        "guards_off": [g for g in (f.get("guards_off") or []) if isinstance(g, str)],
     }
 
 

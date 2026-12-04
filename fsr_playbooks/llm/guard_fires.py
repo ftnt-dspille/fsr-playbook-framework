@@ -27,6 +27,7 @@ plan's gate), `turn.` (loop-level forced wrap-ups, caps and loop-run actions).
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -128,3 +129,40 @@ def snapshot_guard_fires() -> list[str]:
 
 def clear_guard_fires() -> None:
     _GUARD_FIRES.clear()
+
+
+#: The retirement switch: guards whose retirement is being measured can be
+#: turned off for a run. Only these names are accepted; a spelling slip must
+#: not silently run the default arm of an A/B.
+GUARDS_OFF_ENV = "FSR_GUARDS_OFF"
+#: Short names accepted on the command line, mapped to the registered name.
+_OFF_ALIASES = {"verdict_first": "tools.verdict_first"}
+SWITCHABLE: frozenset[str] = frozenset({"tools.verdict_first", "PromisedActionGuard"})
+
+
+class UnknownGuardError(ValueError):
+    """`FSR_GUARDS_OFF` names something that is not a switchable guard."""
+
+
+def guards_off() -> list[str]:
+    """The registered names listed in `FSR_GUARDS_OFF` (comma separated),
+    sorted, de-duplicated; empty by default. Raises `UnknownGuardError` for a
+    name that is not switchable, so a typo cannot pass as a default run."""
+    raw = os.environ.get(GUARDS_OFF_ENV, "")
+    names = {_OFF_ALIASES.get(p.strip(), p.strip()) for p in raw.split(",") if p.strip()}
+    unknown = sorted(names - SWITCHABLE)
+    if unknown:
+        raise UnknownGuardError(
+            f"{GUARDS_OFF_ENV} names unknown guard(s) {unknown}; "
+            f"switchable: {sorted(SWITCHABLE | set(_OFF_ALIASES))}")
+    return sorted(names)
+
+
+def guard_enabled(name: str) -> bool:
+    """False when `name` is listed in `FSR_GUARDS_OFF`.
+
+    The guard stays in the code and on by default; a run with it listed shows
+    what the turn does without it. A guard is deleted only after that
+    comparison. Every turn records the list in its `turn_inputs` frame
+    (`guards_off`), so a result is never mistaken for a default run."""
+    return name not in guards_off()
