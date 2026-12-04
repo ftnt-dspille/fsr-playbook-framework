@@ -24,6 +24,25 @@ Playbooks emitted::
                                preview; else "Create Record" (bulk upsert keyed
                                on the module's natural key), then advance the
                                macro LAST so a failed write re-reads its window
+   >  <Label> > Enrich        OPTIONAL (spec.enrichment_steps): receives the
+                               mapped drafts before Ingest creates them,
+                               decorates each with context the mapping cannot
+                               supply (owner lookups, inventory joins) and
+                               hands the enriched list back. Ingest calls it
+                               between its Configuration and Create Record.
+
+The enrichment contract (``> <Label> > Enrich``):
+
+* input: the mapped drafts arrive as ``vars.input.params.drafts`` (Ingest's
+  "Enrich Records" workflow_reference passes them via ``child_args``).
+* the author's steps may set ``vars.enriched_records`` to the decorated list.
+  Setting nothing passes the drafts through unchanged.
+* the last step (emitted by the template) returns the list as ``records``,
+  so Ingest reads the result off ``vars.steps.Enrich_Records.records``.
+* a run that yields nothing makes Ingest adopt the ORIGINAL drafts, so
+  enrichment can never silently drop records; a run that fails fails the whole
+  ingest (the window is re-read next run, at-least-once) -- resilience belongs
+  INSIDE the enrichment steps (per-step ``ignore_errors`` on connector calls).
 
 Best practices baked in (each one cost a real run somewhere):
 
@@ -57,6 +76,12 @@ Best practices baked in (each one cost a real run somewhere):
   ``fsrpb run-playbook --mock`` exercises the chain before any endpoint exists.
 * the env_setup preview never writes records and falls back to a sample record
   so the mapping page renders even on an empty window.
+* optional enrichment-before-create (``enrichment_steps``): Ingest hands the
+  mapped drafts to ``> <Label> > Enrich`` before "Create Record" and adopts
+  whatever comes back (falling back to the drafts themselves when the
+  enrichment yields nothing or fails), so context decoration never blocks the
+  write. The enrichment steps' connector calls should carry ``mock_result``
+  entries so the chain stays exercisable offline.
 
 Example::
 
@@ -227,6 +252,20 @@ class IngestionSpec:
     also adds each name to the Fetch's Configuration step (the wizard bakes the analyst's
     values there -- the workflow engine never reads the Start schema) and carries each name
     to Save Result, so Ingest can key records on them (e.g. ``<mailbox>:<id>``)."""
+    enrichment_steps: list[dict[str, Any]] | None = None
+    """IR steps for a pre-create enrichment playbook (``> <Label> > Enrich``).
+    ``None`` (or ``[]``) emits no enrichment and the chain is unchanged. Each
+    entry is a fsr_playbooks step dict (``name`` required). The steps receive the
+    mapped drafts as ``vars.input.params.drafts`` and may set
+    ``vars.enriched_records`` to the decorated list; the template appends the
+    final "Return Enriched Records" step (records = ``vars.enriched_records``
+    when set, else the drafts unchanged) and routes Start into the first step.
+    The last step's ``next`` is rewritten to the Return step, so the author
+    never wires it. Connector steps should carry ``mock_result`` so the chain
+    stays exercisable offline."""
+    enrichment_description: str | None = None
+    """Playbook description override for ``> <Label> > Enrich`` (the generated
+    one explains the contract)."""
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", self.slug):
@@ -253,6 +292,19 @@ class IngestionSpec:
         if self.fetch_connector and self.page_param:
             raise ValueError("fetch_connector mode does not model paging yet; "
                              "use the REST stand-in with page_param, or a connector op that pages itself")
+        if self.enrichment_description and not self.enrichment_steps:
+            raise ValueError("enrichment_description only applies with enrichment_steps")
+        if self.enrichment_steps:
+            for i, step in enumerate(self.enrichment_steps):
+                if not isinstance(step, dict) or not isinstance(step.get("name"), str) or not step["name"]:
+                    raise ValueError(f"enrichment_steps[{i}] must be a step dict with a non-empty 'name'")
+                if step["name"] in ("Start", "Return Enriched Records"):
+                    raise ValueError(
+                        f"enrichment_steps[{i}] reuses the template's own step name {step['name']!r}; rename it"
+                    )
+            names = [s["name"] for s in self.enrichment_steps]
+            if len(names) != len(set(names)):
+                raise ValueError(f"enrichment_steps names are not unique: {names}")
 
 
 class _Literal(str):
@@ -570,6 +622,40 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
     fields["__replace"] = "true"
     fields["__fieldsToUpdate"] = "{{ " + repr(updatable) + " }}"
 
+    enrich_name = f"> {lbl} > Enrich"
+    enrich = None
+    if spec.enrichment_steps:
+        enrich_steps = [dict(s) for s in spec.enrichment_steps]
+        # The author never wires the terminal hop; the template owns the Return step.
+        enrich_steps[-1].pop("next", None)
+        enrich_steps[-1]["next"] = "Return Enriched Records"
+        enrich = {
+            "name": enrich_name,
+            "description": spec.enrichment_description or (
+                f"Pre-create enrichment for {lbl}: receives the mapped {spec.module} drafts, "
+                "decorates each with context the field mapping cannot supply (owner lookups, "
+                "inventory joins, reputation) and hands the enriched list back to Ingest. "
+                "Setting vars.enriched_records returns the decorated list; leaving it unset "
+                "passes the drafts through."),
+            "tags": [slug, "dataingestion", "enrich"],
+            "is_active": True,
+            "parameters": ["drafts"],
+            "steps": [
+                {"name": "Start", "type": "start", "module": spec.module,
+                 "requires_record": False,
+                 "button_label": enrich_name,
+                 "inputVariables": [{"name": "drafts"}],
+                 "next": enrich_steps[0]["name"]},
+                *enrich_steps,
+                {"name": "Return Enriched Records", "type": "set_variable",
+                 "comment": "vars.enriched_records when the author's steps set it, else the "
+                            "drafts unchanged (a no-op enrichment).",
+                 "vars": {"records": "{% if vars.enriched_records is defined %}"
+                                     "{{ vars.enriched_records }}{% else %}"
+                                     "{{ vars.input.params.drafts }}{% endif %}"}},
+            ],
+        }
+
     ingest = {
         "name": ingest_name,
         "description": "Orchestrator: calls Fetch, then either returns a sample record for the "
@@ -608,7 +694,28 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                 **mapping_vars,
                 **{f["name"]: f"{{{{ vars.steps.Fetch_Records.{f['name']} }}}}"
                    for f in spec.fetch_start_fields},
-             }, "next": "Create Record"},
+             }, "next": "Enrich Records" if spec.enrichment_steps else "Create Record"},
+            *([{"name": "Enrich Records", "type": "workflow_reference", "target": enrich_name,
+                "child_args": {"drafts": "{{ vars.incident_source_data }}"},
+                "apply_async": False, "pass_parent_env": False, "pass_input_record": False,
+                "comment": f"Pre-create enrichment ({enrich_name}). The child receives the "
+                            "mapped drafts and returns the decorated list as `records`; an "
+                            "empty result makes the Adopt step keep the original drafts. The "
+                            "reference carries no ignore_errors (workflow_reference has "
+                            "none): a failed child fails the run and the window is re-read, "
+                            "the same at-least-once rule every other ingest step follows. "
+                            "Make the enrichment steps resilient instead (per-step "
+                            "ignore_errors inside the child).",
+                "next": "Adopt Enriched Records"}] if spec.enrichment_steps else []),
+            *([{"name": "Adopt Enriched Records", "type": "set_variable",
+                "comment": "Adopt the enriched list; an enrichment that returned nothing "
+                           "(or failed) falls back to the original drafts, so the write and "
+                           "its watermark cannot regress.",
+                "vars": {"incident_source_data": "{% if vars.steps.Enrich_Records.records "
+                                                 "| default([], true) %}"
+                                                 "{{ vars.steps.Enrich_Records.records }}{% else %}"
+                                                 "{{ vars.incident_source_data }}{% endif %}"},
+                "next": "Create Record"}] if spec.enrichment_steps else []),
             {"name": "Create Record", "type": "create_record", "module": spec.module,
              "operation": "Overwrite", "is_upsert": True,
              "comment": "Named exactly 'Create Record': the wizard shows the Data Mapping page only "
@@ -634,8 +741,8 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                        "fsr_playbooks.ingestion_template; clone before customising.",
         "visible": True,
         "tags": tags,
-        "exported_tags": tags + ["fetch", "create", "ingest"],
-        "playbooks": [init, fetch, ingest],
+        "exported_tags": tags + ["fetch", "create", "ingest"] + (["enrich"] if enrich else []),
+        "playbooks": ([init, fetch, enrich, ingest] if enrich else [init, fetch, ingest]),
     }
 
 
