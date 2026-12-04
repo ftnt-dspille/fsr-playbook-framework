@@ -220,6 +220,34 @@ def test_connector_not_installed_is_a_clean_gap(box, monkeypatch):
     assert "fortigatev2" in out["message"] and calls == []
 
 
+def test_a_stale_catalog_is_retried_once_not_called_not_installed(box, monkeypatch):
+    """A connector installed after the catalog was warmed answers `stale_catalog`
+    on the first call (and triggers the re-warm); the tool asks again once."""
+    import fsr_playbooks.execution_api as xapi
+    monkeypatch.setattr(tf, "_STALE_RETRY_S", 0)
+    calls, answers = box
+    real = xapi.run_op
+    seen = {"n": 0}
+
+    def flaky(*a, **k):
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return {"ok": False, "code": "stale_catalog", "message": "x"}
+        return real(*a, **k)
+    monkeypatch.setattr(xapi, "run_op", flaky)
+    out = tf.fgt_state()
+    assert out["ok"] is True and out["summary"]["total"] == 3
+    assert out["gate"]["hostname"] == "FGT-HQ"  # the retried first call
+
+
+def test_a_catalog_that_stays_stale_says_refreshing(box, monkeypatch):
+    monkeypatch.setattr(tf, "_STALE_RETRY_S", 0)
+    _, answers = box
+    answers[tf._PATHS["tunnels"]] = {"ok": False, "code": "stale_catalog", "message": "x"}
+    out = tf.fgt_state()
+    assert out["ok"] is False and "refreshing" in out["message"]
+
+
 def test_catalog_says_unknown_connector_is_the_same_gap(box):
     _, answers = box
     answers[tf._PATHS["tunnels"]] = {"ok": False, "code": "unknown_connector",
