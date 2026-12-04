@@ -908,6 +908,12 @@ def write_agents(conn: sqlite3.Connection, agents: dict[str, str], self_id: str 
     return len(rows)
 
 
+def _publish_time(r) -> str | None:
+    """``last_publish_time`` from a ``GET /api/publish/error`` reply, as stored in the catalog."""
+    v = r.get("last_publish_time") if isinstance(r, dict) else None
+    return str(v) if v is not None else None
+
+
 def configs_fingerprint(members: list[dict]) -> str:
     """A stable hash of (connector, agent, config name, config id) -- the freshness key."""
     import hashlib
@@ -1502,6 +1508,7 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
 
         probes: dict[str, Callable[[], Any]] = {
             f"count:{c}": partial(client.get, f"/api/3/{c}?$limit=0") for c in COUNT_COLLECTIONS}
+        probes["publish"] = lambda: client.get("/api/publish/error")
         probes["listing"] = lambda: client.get(CONNECTORS_URL, params=INSTALLED_LIST_PARAMS)
         probes["configs"] = lambda: fetch_all_connector_configs(client)
         got = _parallel(probes)
@@ -1509,7 +1516,11 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
         changed = {c for c in COUNT_COLLECTIONS
                    if _total(got[f"count:{c}"]) is not None
                    and str(_total(got[f"count:{c}"])) != meta.get(f"count:{c}")}
-        modules_stale = bool(changed & {"model_metadatas", "attribute_metadatas"}) and not first
+        # Every module change goes through a publish, by hand or not; the totals alone miss a module
+        # rebuilt (or a field renamed) with the same number of fields.
+        live_publish = _publish_time(got["publish"])
+        published = live_publish is not None and live_publish != meta.get("last_publish_time")
+        modules_stale = (bool(changed & {"model_metadatas", "attribute_metadatas"}) or published) and not first
         picklists_stale = bool(changed & {"picklists", "picklist_names"}) and not first
         if modules_stale or picklists_stale:
             for key in [k for k in meta if k == "scope:full"
@@ -1609,6 +1620,8 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
                 total = _total(got[f"count:{c}"])
                 if total is not None:
                     _catalog_meta.record_count(conn, c, total)
+            if live_publish is not None:
+                _catalog_meta.set_(conn, "last_publish_time", live_publish)
         _catalog_meta.set_(conn, "probed_at", str(time.time()))
         conn.commit()
     except Exception:
@@ -1667,6 +1680,7 @@ def box_catalog(
             recorded_fp = _catalog_meta.get(conn, "configs_fingerprint")
             is_full = _catalog_meta.get(conn, "scope:full") is not None or recorded_fp is not None
             probed = _catalog_meta.get(conn, "probed_at")
+            recorded_publish = _catalog_meta.get(conn, "last_publish_time")
         finally:
             conn.close()
         try:
@@ -1676,12 +1690,14 @@ def box_catalog(
         if status == "ok" and is_full and recent:
             return path
         got = _parallel({"counts": lambda: _live_counts(client),
-                         "configs": lambda: fetch_all_connector_configs(client)[0]})
+                         "configs": lambda: fetch_all_connector_configs(client)[0],
+                         "publish": lambda: client.get("/api/publish/error")})
         live = got["counts"] if isinstance(got["counts"], dict) else {c: None for c in _FRESHNESS_COLLECTIONS}
         live_fp = configs_fingerprint(got["configs"]) if isinstance(got["configs"], list) else None
         if status == "ok" and is_full and all(
                 live[c] is not None and str(live[c]) == recorded[c] for c in _FRESHNESS_COLLECTIONS) \
-                and (live_fp is None or live_fp == recorded_fp):
+                and (live_fp is None or live_fp == recorded_fp) \
+                and _publish_time(got["publish"]) in (None, recorded_publish):
             _stamp_probed(path)
             return path
     _full_warm(client, path, instance_label)
