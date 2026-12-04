@@ -187,6 +187,43 @@ def test_a_module_change_on_the_box_refetches_the_playbooks_modules(tmp_path, bo
     assert "/api/3/staging_model_metadatas" in box.calls
 
 
+def test_a_publish_with_the_same_totals_refetches_the_playbooks_modules(tmp_path, box, monkeypatch):
+    # A module rebuilt (or a field renamed) with the same number of fields keeps both totals;
+    # only the box's publish time moves.
+    warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    monkeypatch.setenv("FSRPB_WARM_RECHECK", "0")
+    box._get_routes["/api/publish/error"] = {"last_publish_time": 1700000999}
+    box.reset()
+    path = warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert "/api/3/staging_model_metadatas" in box.calls
+    assert _rows(path, "SELECT value FROM _catalog_meta WHERE key = 'last_publish_time'") == [("1700000999",)]
+    box.reset()
+    warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert "/api/3/staging_model_metadatas" not in box.calls  # recorded: the next check is quiet
+
+
+def test_a_full_catalog_rewarms_after_a_publish(tmp_path, box, monkeypatch):
+    path = warmup.box_catalog(box, tmp_path, full=True)
+    monkeypatch.setenv("FSRPB_WARM_RECHECK", "0")
+    # Line the recorded totals and configs up with what this fake box reports, so only the publish time differs.
+    conn = sqlite3.connect(path)
+    # (The fake box answers totals only for `$limit=0` in the path; this check sends it as a parameter.)
+    monkeypatch.setattr(warmup, "_live_counts", lambda client: {c: 7 for c in warmup._FRESHNESS_COLLECTIONS})
+    for coll, total in warmup._live_counts(box).items():
+        warmup._catalog_meta.set_(conn, f"count:{coll}", str(total))
+    warmup._catalog_meta.set_(conn, "configs_fingerprint",
+                              warmup.configs_fingerprint(warmup.fetch_all_connector_configs(box)[0]))
+    conn.commit()
+    conn.close()
+    box.reset()
+    warmup.box_catalog(box, tmp_path)
+    assert "/api/3/staging_model_metadatas" not in box.calls
+    box._get_routes["/api/publish/error"] = {"last_publish_time": 1700000999}
+    box.reset()
+    warmup.box_catalog(box, tmp_path)
+    assert "/api/3/staging_model_metadatas" in box.calls
+
+
 def test_configs_record_allow_imports_and_health(tmp_path, box, monkeypatch):
     configs = copy.deepcopy(tw.CONFIGURATIONS)
     configs["data"][0].update(config={"allow_imports": True}, health_status={"status": "Available"})
