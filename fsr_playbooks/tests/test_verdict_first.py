@@ -68,3 +68,19 @@ def test_never_hides_update_record_from_the_advertised_tools():
         assert tools.turn_refusal("update_record", {}) is None
     finally:
         _end(token)
+
+
+def test_guards_off_switch_disables_verdict_first(monkeypatch):
+    for spelling in ("tools.verdict_first", "verdict_first"):
+        monkeypatch.setenv("FSR_GUARDS_OFF", spelling)
+        token, _ = _turn("investigate")
+        try:
+            assert tools.verdict_first_refusal("update_record", CLOSE) is None
+        finally:
+            _end(token)
+    monkeypatch.setenv("FSR_GUARDS_OFF", "PromisedActionGuard")
+    token, _ = _turn("investigate")
+    try:
+        assert tools.verdict_first_refusal("update_record", CLOSE)["code"] == "verdict_first"
+    finally:
+        _end(token)

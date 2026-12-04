@@ -1578,6 +1578,7 @@ def compile_errors(yaml_text: str) -> str | None:
 # live in `guard_fires` (re-exported here: callers import from this module).
 from .guard_fires import (  # noqa: E402,F401
     clear_guard_fires,
+    guard_enabled,
     record_guard_fire,
     refusal,
     snapshot_guard_fires,
@@ -2561,6 +2562,8 @@ class PromisedActionGuard:
 
     def outstanding(self, text: str) -> str | None:
         if self._forced or self._delivered:
+            return None
+        if not guard_enabled(type(self).__name__):
             return None
         return fabricated_call(text)
 

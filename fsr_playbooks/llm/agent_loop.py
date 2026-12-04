@@ -344,6 +344,8 @@ def turn_inputs_event(provider: Any, *, system: str, allowed: Any,
     breakdown of the system prompt) is popped so it does not ride every usage
     row. Best-effort: a malformed host value yields no slices, not a failed
     turn."""
+    from .guard_fires import guards_off
+    off = guards_off()   # raises on an unknown name: a bad switch fails the turn
     intent = str(tags.get("intent") or "")
     if not intent:
         try:
@@ -363,7 +365,7 @@ def turn_inputs_event(provider: Any, *, system: str, allowed: Any,
         tools=sorted(str(n) for n in (allowed or ())),
         intent=intent, system_chars=len(system or ""), slices=slices,
         scope=str(_ask_scope.current_scope() or ""),
-        language=_ask_scope.current_language())
+        language=_ask_scope.current_language(), guards_off=off)
 
 
 # ───────────────────────────── the loop ─────────────────────────────

@@ -147,3 +147,10 @@ def test_openai_written_call_gets_the_directive_then_the_real_call():
     assert [e.name for e in events if isinstance(e, ToolUseEvent)] == ["get_record"]
     assert any("wrote a tool call as text" in str(m.get("content"))
                for m in sent[1] if m.get("role") == "user")
+
+
+def test_guards_off_switch_disables_promised_action(monkeypatch):
+    said = "[called edit_playbook(name='x')]"
+    assert PromisedActionGuard().outstanding(said)
+    monkeypatch.setenv("FSR_GUARDS_OFF", "tools.verdict_first, PromisedActionGuard")
+    assert PromisedActionGuard().outstanding(said) is None

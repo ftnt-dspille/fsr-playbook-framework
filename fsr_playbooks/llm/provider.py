@@ -135,6 +135,9 @@ class TurnInputsEvent:
     #: undeclared): a stored session must show why a turn ran as it did.
     scope: str = ""
     language: str = ""
+    #: Guards switched off for this run by `FSR_GUARDS_OFF` (empty by default):
+    #: an eval result with a non-empty list is not a default run.
+    guards_off: list[str] = field(default_factory=list)
     kind: Literal["turn_inputs"] = "turn_inputs"
 
 
