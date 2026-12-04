@@ -534,26 +534,47 @@ def _revealed_keys(tool_name: str, args: dict[str, Any] | None,
         return None
 
 
-def _is_log_search(name: str) -> bool:
-    """A search of a log source (SIEM and the other tool-prefixed log tools), as
-    opposed to a connector reached through run_op."""
-    return name.startswith("siem_search") or any(
-        name.startswith(p) for p in (_turn_ready_sources.get() or {}))
-
-
-def _searched_text(registry: dict[str, dict[str, Any]]) -> str:
-    """What this turn searched sources with: the params of every hunt call that
-    was answered (a call that errored did not search). A log search that came
-    back empty does not count: retention, field mapping or the wrong index
-    make it weak evidence that a key has no activity, so the key stays open for
-    a source that records it. An empty answer from a connector (ticket system,
-    directory) is still an answer."""
+def _search_calls(registry: dict[str, dict[str, Any]]) -> list[tuple[str, str, bool]]:
+    """Every answered hunt call this turn as ``(connector, text, conclusive)``:
+    the connector it went to ("" for a log tool or prior_cases), what it searched
+    with (the params, lowercased), and whether an empty answer from it would
+    still say the key has no activity there. A call that errored did not search.
+    A log search (SIEM and the other tool-prefixed log tools) or a connector
+    other than a record system (ticket system) that came back empty is not
+    conclusive: retention, field mapping or the wrong index make it weak
+    evidence that a key has no activity, so it must not stand in for the source
+    that records it."""
     from ._pivot_keys import call_text  # noqa: PLC0415
-    return " ".join(call_text((e or {}).get("args")) for e in registry.values()
-                    if str((e or {}).get("name") or "") in _HUNT_TOOLS
-                    and (e or {}).get("ok") is not False
-                    and not ((e or {}).get("empty")
-                             and _is_log_search(str((e or {}).get("name") or ""))))
+    conns = _turn_ready_connectors.get() or {}
+    out: list[tuple[str, str, bool]] = []
+    for e in registry.values():
+        name = str((e or {}).get("name") or "")
+        if name not in _HUNT_TOOLS or (e or {}).get("ok") is False:
+            continue
+        connector = str(((e or {}).get("args") or {}).get("connector") or "") \
+            if name in _QUERY_TOOLS else ""
+        record_system = (conns.get(connector) or {}).get("kind") == "tickets"
+        out.append((connector, call_text((e or {}).get("args")),
+                    not (e or {}).get("empty") or record_system))
+    return out
+
+
+def _used_in_a_source(value: str, kind: str,
+                      calls: list[tuple[str, str, bool]]) -> bool:
+    """True when an answered search in a source that can take a key of this type
+    used it. A threat-intel connector takes only an indicator, so a name sent
+    to it uses nothing; an empty answer counts only from a record system."""
+    from ._pivot_keys import used_as_key  # noqa: PLC0415
+    conns = _turn_ready_connectors.get() or {}
+    for connector, text, conclusive in calls:
+        if not conclusive:
+            continue
+        if (conns.get(connector) or {}).get("kind") == "intel" \
+                and kind not in _INDICATOR_TYPES:
+            continue
+        if used_as_key(value, text):
+            return True
+    return False
 
 
 def _accepting_sources(kind: str, registry: dict[str, dict[str, Any]]) -> list[str]:
@@ -583,11 +604,12 @@ def _accepting_sources(kind: str, registry: dict[str, dict[str, Any]]) -> list[s
 def open_pivot_keys(registry: dict[str, dict[str, Any]],
                     limit: int = 3) -> list[dict[str, Any]]:
     """Keys a source result revealed this turn that no answered search used,
-    newest result first: ``[{"v", "t", "sources": [labels]}]``. A value already
-    used as a search key, in any source, is not open; neither is one with no
-    source left that can take it."""
-    from ._pivot_keys import used_as_key  # noqa: PLC0415
-    hay = _searched_text(registry)
+    newest result first: ``[{"v", "t", "sources": [labels]}]``. Per source: a
+    value is used only by an answered search in a source that can take it (see
+    ``_used_in_a_source``), so a zero-row log search, or a name sent to a
+    threat-intel connector, leaves it open for the source that holds its
+    activity. One with no source left that can take it is not open."""
+    calls = _search_calls(registry)
     # What the turn was handed (the mounted record) is not revealed by a result.
     try:
         known = json.dumps(_turn_known_context.get(), default=str).lower()
@@ -601,7 +623,7 @@ def open_pivot_keys(registry: dict[str, dict[str, Any]],
             if not v or v.lower() in seen:
                 continue
             seen.add(v.lower())
-            if used_as_key(v, hay) or v.lower() in known:
+            if _used_in_a_source(v, t, calls) or v.lower() in known:
                 continue
             sources = _accepting_sources(t, registry)
             if sources:

@@ -195,3 +195,37 @@ def test_a_host_name_is_still_a_key_in_a_field_called_name():
     keys = {k["v"] for k in pivot_keys({"result": [{"name": "cmdb_ci_computer_wks-7",
                                                     "sys_class_name": "cmdb_ci_computer"}]})}
     assert "cmdb_ci_computer_wks-7" in keys
+
+
+def test_a_zero_row_search_in_a_non_record_source_leaves_the_key_open(_turn):
+    # The SIEM reached through a connector (run_op), not the log tool: a zero-row
+    # answer for the owner must not stand in for the ticket system.
+    cv.set_turn_ready_connectors({
+        "servicenow": {"label": "ServiceNow", "kind": "tickets"},
+        "fortisiem": {"label": "FortiSIEM", "kind": ""}})
+    _run(_turn, "c1", "servicenow", {"q": "192.0.2.12"}, CMDB)
+    _run(_turn, "c2", "fortisiem", {"q": "ilarsen"}, {"data": {"result": []}})
+    open_ = {k["v"]: k for k in cv.open_pivot_keys(_turn.valid_ids())}
+    assert "ServiceNow" in open_["Ingrid Larsen (ilarsen)"]["sources"]
+    _run(_turn, "c3", "servicenow", {"q": "ilarsen"}, {"data": {"result": []}})
+    assert "Ingrid Larsen (ilarsen)" not in {
+        k["v"] for k in cv.open_pivot_keys(_turn.valid_ids())}
+
+
+def test_a_non_empty_search_in_any_taking_source_closes_the_key(_turn):
+    cv.set_turn_ready_connectors({
+        "servicenow": {"label": "ServiceNow", "kind": "tickets"},
+        "fortisiem": {"label": "FortiSIEM", "kind": ""}})
+    _run(_turn, "c1", "servicenow", {"q": "192.0.2.12"}, CMDB)
+    _run(_turn, "c2", "fortisiem", {"q": "ilarsen"}, {"data": {"result": [{"a": 1}]}})
+    assert "Ingrid Larsen (ilarsen)" not in {
+        k["v"] for k in cv.open_pivot_keys(_turn.valid_ids())}
+
+
+def test_a_name_sent_to_threat_intel_does_not_use_the_key(_turn):
+    # Threat intel takes an indicator, never a person or host name, so a search
+    # of it with the owner's login is not a search of a source that holds them.
+    _run(_turn, "c1", "servicenow", {"q": "192.0.2.12"}, CMDB)
+    _run(_turn, "c2", "virustotal", {"q": "ilarsen"}, {"data": {"result": [{"a": 1}]}})
+    assert "Ingrid Larsen (ilarsen)" in {
+        k["v"] for k in cv.open_pivot_keys(_turn.valid_ids())}
