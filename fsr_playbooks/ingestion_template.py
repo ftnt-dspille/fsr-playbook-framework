@@ -649,8 +649,10 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                 *enrich_steps,
                 {"name": "Return Enriched Records", "type": "set_variable",
                  "comment": "vars.enriched_records when the author's steps set it, else the "
-                            "drafts unchanged (a no-op enrichment).",
-                 "vars": {"records": "{% if vars.enriched_records is defined %}"
+                            "drafts unchanged (a no-op enrichment). The default() truthiness "
+                            "reads 'unset' and '[]' the same (passthrough); the live engine "
+                            "corpus uses this form, not the 'is defined' test.",
+                 "vars": {"records": "{% if vars.enriched_records | default([], true) %}"
                                      "{{ vars.enriched_records }}{% else %}"
                                      "{{ vars.input.params.drafts }}{% endif %}"}},
             ],
