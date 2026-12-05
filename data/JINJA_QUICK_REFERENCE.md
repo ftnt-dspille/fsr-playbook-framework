@@ -197,6 +197,9 @@ appears 532 times -- the most common variable access in the entire corpus.
 **Gotchas:**
 - The step name has **spaces replaced by underscores**: a step named
   `"Query Record State"` is accessed as `vars.steps.Query_Record_State`.
+  Use the dotted form: the bracket form `vars.steps['Query_Record_State']`
+  renders empty at runtime. The compiler rewrites bracket step keys to the
+  dotted form and reports each rewrite.
 - The shape depends on the step type -- `data` for query results
   (with `hydra:member`), direct fields for SetVariable steps.
 - With debug logging off (the default), `set_variable` / jinja values may
