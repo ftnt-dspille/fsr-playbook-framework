@@ -828,6 +828,7 @@ class NormalizerMixin:
         if not isinstance(filters, list) or not filters or not modules:
             return
         validator = FieldValueValidator(self.conn)
+        validator.label_compare_is_error = True
         per_module: list[dict[str | None, CompileError]] = []
         for m in modules:
             bucket: list[CompileError] = []
@@ -1980,6 +1981,18 @@ class NormalizerMixin:
         # `start`→`cybersponse.action` swap above: re-point the step type when
         # the flag is on. See MASTER_TRACKER 2026-07-17 follow-up (a).
         if a.get("is_approval"):
+            # Say so in the compile output: an approval gate is a different step type on the box, and
+            # a silent swap hides it from the author (the step still shows as a manual input to them).
+            errors.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                severity="warning",
+                message=(f"step {step.name or step.id!r}: is_approval: true compiles to the legacy "
+                         "ApprovalManualInput step type (an approval gate), not a plain manual input; "
+                         "check it renders as an approval on the box before relying on it"),
+                path=f"{path}.arguments.is_approval",
+                suggestion="see playbook_yaml_reference(topic='manual_input') for the approval form",
+                check="is_approval_legacy",
+            ))
             approval_row = self.step_type("ApprovalManualInput")
             if approval_row is not None:
                 step.step_type_uuid = approval_row["uuid"]

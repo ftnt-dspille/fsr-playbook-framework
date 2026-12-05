@@ -109,14 +109,35 @@ def test_pure_message_content_folds_to_post_comment():
 
 
 def test_enriched_message_kept_as_block():
-    """An enriched message (more than `content`) stays a full block -- folding
-    to post_comment would drop tags/type/thread."""
+    """An enriched message (a non-default key) stays a block -- folding it to
+    post_comment would drop the thread flag."""
     step = Step(id="c", type="set_variable", name="Comment",
                 arguments={"message": {"content": "<p>hi</p>", "tags": [],
-                                       "thread": False}})
+                                       "thread": True}})
     out = _decompile_step(step)
     assert "post_comment" not in out
-    assert out["message"]["content"] == "<p>hi</p>"
+    assert out["message"] == {"content": "hi", "thread": True}
+
+
+def test_default_message_keys_are_not_emitted():
+    """The box stamps empty tags, records '', thread false and the Comment type IRI on
+    every comment. None of them is written out, so the friendly form is the text alone."""
+    step = Step(id="c", type="set_variable", name="Comment",
+                arguments={"message": {"content": "<p>hi</p>", "tags": [], "thread": False,
+                                       "type": "/api/3/picklists/ff599189-3eeb-4c86-acb0-a7915e85ac3b",
+                                       "records": ""}})
+    out = _decompile_step(step)
+    assert out.get("post_comment") == "hi"
+    assert "message" not in out
+
+
+def test_record_and_tags_come_back_in_friendly_names():
+    step = Step(id="c", type="set_variable", name="Comment",
+                arguments={"message": {"content": "<p>x</p>", "tags": ["/api/3/tags/containment"],
+                                       "thread": False, "records": "{{ vars.input.records[0]['@id'] }}"}})
+    out = _decompile_step(step)
+    assert out["message"] == {"content": "x", "tags": ["containment"],
+                              "record": "{{ vars.input.records[0]['@id'] }}"}
 
 
 def test_editor_noise_keys_stripped_on_decompile():
@@ -756,11 +777,9 @@ playbooks:
 """
     )
     s = by_name["Done"]
-    assert s["type"] == "connector"
-    # load-bearing wire preserved at step level (Phase G: no arguments wrapper)
-    assert s.get("connector") == "cyops_utilities", s
-    assert s.get("operation") == "no_op", s
-    # re-derived display labels dropped (they matched catalog defaults).
+    # A `stop` is an `end` step: the no-op connector call it compiles to is not written out.
+    assert s["type"] == "end", s
+    assert "connector" not in s and "operation" not in s, s
     # `s["name"]` is the step name ("Done"), NOT the connector display label.
     assert s["name"] == "Done", s
     assert "operationTitle" not in s, s
@@ -888,14 +907,11 @@ def test_cyops_utilities_canonical_decompiles_to_connector():
     }
     doc = yaml.safe_load(decompile_to_yaml(raw_json, PACKAGED_SLIM_DB))
     s = doc["playbooks"][0]["steps"][0]
-    # The overlay routes the raw canonical to friendly `connector`.
-    assert s["type"] == "connector", s
-    args = s  # Phase G: args are at step level now (no `arguments:` wrapper)
-    # load-bearing wire preserved
-    assert args.get("connector") == "cyops_utilities", args
-    assert args.get("operation") == "no_op", args
-    # version always stripped (re-derived default)
-    assert "version" not in args, args
+    # The overlay routes the raw canonical to connector, and a bare no-op comes back as the
+    # `end` step it was authored as (the same wire on recompile).
+    assert s["type"] == "end", s
+    assert "connector" not in s and "operation" not in s, s
+    assert "version" not in s, s
 
 
 # --------------------------------------------------------------------------
