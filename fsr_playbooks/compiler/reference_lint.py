@@ -36,7 +36,11 @@ _VARS_STEPS_TOKEN = re.compile(r"vars\.steps\.[A-Za-z0-9_]+(?:[.\[][^\s'\"]*)?")
 # resolve" -- independent of connector/module probing, so safe to surface from a
 # plain offline compile. Type-flow codes (type_mismatch, non_list_indexed, …)
 # need probed shapes to avoid false positives and stay in the verify path.
-_REFERENCE_CODES = frozenset({
+# Walker codes that block the compile (severity error). Live 8.0.1: now() fails the step with
+# CS-WF-5, so it is a required fix, not a warning.
+_HARD_REFERENCE_CODES = frozenset({"jinja_now_undefined"})
+
+_REFERENCE_CODES = _HARD_REFERENCE_CODES | frozenset({
     "unknown_step_reference",        # X doesn't exist (or wrong case/punctuation)
     "unreachable_step_reference",    # X is on a different branch
     "missing_field_on_step_output",  # X exists but doesn't expose .foo
@@ -104,7 +108,7 @@ def reference_lint(
                 message=d.message,
                 path=path,
                 suggestion=d.suggestion,
-                severity="warning",
+                severity="error" if d.code in _HARD_REFERENCE_CODES else "warning",
             ))
     if conn is not None:
         conn.close()
