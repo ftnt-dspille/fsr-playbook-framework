@@ -77,17 +77,18 @@ playbooks:
         when:
           logic: AND
           filters:
-            - { field: severity, op: eq, value: High }
+            - { field: name, op: eq, value: High }
         module: alerts
 """
     r = compile_yaml(text, db_path)
     assert r.ok, [e.to_dict() for e in r.errors]
     # The resolver expands `when:` into `fieldbasedtrigger`. We only need to
-    # confirm the hoist landed and the resolver consumed it.
+    # confirm the hoist landed and the resolver consumed it. (A picklist field
+    # such as severity needs the item's IRI here, not its label.)
     step = r.fsr_json["data"][0]["workflows"][0]["steps"][0]
     fbt = step["arguments"].get("fieldbasedtrigger") or {}
     assert any(
-        f.get("field") == "severity" for f in (fbt.get("filters") or [])
+        f.get("field") == "name" for f in (fbt.get("filters") or [])
     )
 
 
