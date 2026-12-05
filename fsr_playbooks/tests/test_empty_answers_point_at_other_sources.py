@@ -66,3 +66,10 @@ def test_search_envelope_with_no_rows_is_empty():
     assert cv.payload_is_empty([])
     assert not cv.payload_is_empty({"result": [{"a": 1}]})
     assert not cv.payload_is_empty({"count": 0})
+
+
+def test_an_empty_word_search_is_told_to_retry_with_other_words():
+    from fsr_playbooks.mcp_server.tools_execution import empty_result_note
+    note = empty_result_note("servicenow")
+    assert note.startswith("servicenow returned no rows")
+    assert "other words" in note and "long description" in note
