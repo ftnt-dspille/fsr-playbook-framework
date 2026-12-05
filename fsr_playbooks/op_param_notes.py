@@ -23,11 +23,13 @@ from typing import Any
 NOTE_PREFIX = "Guidance (ours, not the vendor's): "
 
 _SNOW_QUERY = (
-    "this value is appended to the request as a raw query string, so a bare "
-    "encoded query is silently ignored and an unfiltered, oldest-first page "
-    "comes back. Name the parameter: "
+    "appended to the request as a raw query string, so a bare encoded query "
+    "is silently ignored and an unfiltered, oldest-first page comes back. "
+    "Name the parameter: "
     "sysparm_query=short_descriptionLIKEphishing^active=true "
-    "(add ^ORDERBYDESCsys_created_on for newest first)."
+    "(add ^ORDERBYDESCsys_created_on for newest first). To find a ticket by "
+    "topic, match both fields (short_descriptionLIKEx^ORdescriptionLIKEx) and "
+    "retry with other words if it is empty."
 )
 
 OP_PARAM_NOTES: dict[tuple[str, str, str], str] = {

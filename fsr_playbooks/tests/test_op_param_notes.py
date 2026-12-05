@@ -110,3 +110,13 @@ def test_unnoted_params_get_no_note():
     md = _schema_md("get_SIR")
     assert md.count(N.NOTE_PREFIX) == 1
     assert json.dumps(N.note_for("servicenow", "get_SIR", "table_name")) == "null"
+
+
+def test_snow_search_note_says_to_match_both_fields_and_retry_with_other_words():
+    """A ticket worded differently from the question (the analyst says "archive
+    leaving for an external address", the ticket says "outbound transfer") was
+    missed when the model matched one word in one field and stopped."""
+    for op in ("advance_search", "get_SIR"):
+        note = N.OP_PARAM_NOTES[("servicenow", op, "adv_query")]
+        assert "short_descriptionLIKEx^ORdescriptionLIKEx" in note
+        assert "other words" in note

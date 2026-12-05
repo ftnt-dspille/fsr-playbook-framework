@@ -2274,12 +2274,7 @@ def run_op(
         # this key. Typed (`empty`), so the evidence ledger counts it thin and
         # the model is not left to read "no rows" as "this key is clean".
         out["empty"] = True
-        out["empty_note"] = (
-            f"{connector} returned no rows for this query. That is this source "
-            "holding nothing for this key, not proof the key is clean: other "
-            "configured sources that hold activity or history can take the "
-            "same key, and a different operation or field of this source may "
-            "still hold it.")
+        out["empty_note"] = empty_result_note(connector)
     if truncated:
         out["output_truncated"] = True
         out["note"] = ("Output summarized to keep context lean -- full shape is "
@@ -2291,6 +2286,20 @@ def run_op(
             f"auto-mapped its value to the required param "
             f"{_remap_note['to']!r}. Use {_remap_note['to']!r} next time.")
     return out
+
+
+def empty_result_note(connector: str) -> str:
+    """What the model is told when a search ran and matched nothing. A record
+    that is there may be worded differently from the question, so a word search
+    that came back empty is retried before the source is called empty."""
+    return (
+        f"{connector} returned no rows for this query. That is this source "
+        "holding nothing for this key, not proof the key is clean: other "
+        "configured sources that hold activity or history can take the "
+        "same key, and a different operation or field of this source may "
+        "still hold it. If the query matched on words, the record may word "
+        "the same thing differently: retry with other words for it, and in "
+        "the long description as well as the title, before saying it is absent.")
 
 
 def _record_verification(connector: str, op: str, status: str, notes: str) -> None:
