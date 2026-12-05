@@ -63,6 +63,18 @@ class SnippetFinding(NamedTuple):
 #
 # This mirrors the FortiSOAR code-snippet sandbox (v2.1.4) observed in the pilot.
 # Graduate to a JSON manifest (sibling of STEP_WIRE_SHAPES.json) if it grows.
+# Time needs have a Jinja spelling that works with imports off. The template renders before Python runs.
+# Live-verified on the lab box (8.0.1): `{{ '%s' | strftime }}` renders epoch seconds and
+# `{{ '%Y%m%d' | strftime }}` a formatted date. `now()` is NOT defined on the box, in a set_variable or a
+# code_snippet template, so do not suggest it. Compute the value in a set_variable step and read it in
+# the snippet as `vars.<name>`: the snippet's own template context does not get the time directly.
+_TIME_MODULES = frozenset({"datetime", "time", "date", "calendar"})
+_TIME_IMPORT_HINT = ("the box runs code snippets with imports off, so take the time from Jinja: a set_variable "
+                     "step with `stamp_epoch: \"{{ '%s' | strftime }}\"` (epoch seconds) or "
+                     "`stamp_date: \"{{ '%Y%m%d' | strftime }}\"` (a number), then read `vars.stamp_epoch` in the "
+                     "snippet's template and do the arithmetic on that value")
+
+
 _DEFAULT_CONSTRAINTS = {
     "banned_names": frozenset({
         "open", "os", "sys", "subprocess", "importlib", "imp",
@@ -246,12 +258,15 @@ def check_snippet(
                             if allow_imports is False
                             else "the sandbox disables imports unless the "
                                  "connector config enables them")
+                    suggestion = ("enable allow_imports on the code-snippet "
+                                  "connector config, or drop the import")
+                    if mod in _TIME_MODULES:
+                        suggestion = _TIME_IMPORT_HINT
                     _add(SnippetFinding(
                         severity=sev,
                         name=mod or "import",
                         message=(f"code-snippet imports {mod!r}, but {qual}"),
-                        suggestion=("enable allow_imports on the code-snippet "
-                                    "connector config, or drop the import"),
+                        suggestion=suggestion,
                         lineno=ln,
                     ))
 

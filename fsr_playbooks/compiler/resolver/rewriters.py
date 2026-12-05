@@ -209,6 +209,75 @@ class RewriterMixin:
                     path=f"playbooks[{pi}].steps[{si}].arguments",
                 ))
 
+    _VARS_INPUTS_RE = _re.compile(
+        r"\bvars\.inputs(?:\.([A-Za-z_][A-Za-z0-9_]*)"
+        r"|\[\s*['\"]([^'\"]+)['\"]\s*\])"
+    )
+
+    @staticmethod
+    def _declared_input_names(pb) -> set[str]:
+        """Names a playbook's trigger declares: its `parameters:` plus the start step's `inputVariables`."""
+        names = {p for p in (pb.parameters or []) if isinstance(p, str) and p}
+        for step in pb.steps:
+            if (getattr(step, "type", "") or "") not in ("start", "start_on_create", "start_on_update"):
+                continue
+            for iv in (step.arguments or {}).get("inputVariables") or []:
+                name = iv.get("name") if isinstance(iv, dict) else iv
+                if isinstance(name, str) and name:
+                    names.add(name)
+        return names
+
+    def _auto_rewrite_vars_inputs_refs(
+        self, pb, pi: int, errors: list[CompileError],
+    ) -> None:
+        """`vars.inputs.<name>` -> `vars.input.params.<name>` for a declared input.
+
+        Live-verified on the lab box (run_playbook_yaml, one playbook, three starts): a run started
+        with `inputs=` fills `vars.inputs.<name>` and leaves `vars.input.params.<name>` null; a run
+        started with the trigger's own values (Execute dialog, API `env`, a parent playbook's call)
+        fills `vars.input.params.<name>`. Declared inputs therefore read as `vars.input.params`, which
+        is the one form every start path fills. An undeclared `vars.inputs.<name>` is left as written
+        and flagged, because nothing feeds it except the inputs= route.
+        """
+        declared = self._declared_input_names(pb)
+        rewritten: dict[str, set[int]] = {}
+        unknown: dict[str, set[int]] = {}
+        cur = [-1]
+
+        def patch(text: str) -> str:
+            def repl(m: _re.Match) -> str:
+                name = m.group(1) or m.group(2)
+                if name in declared:
+                    rewritten.setdefault(name, set()).add(cur[0])
+                    return f"vars.input.params.{name}" if m.group(1) else f"vars.input.params[{name!r}]"
+                unknown.setdefault(name, set()).add(cur[0])
+                return m.group(0)
+            return self._VARS_INPUTS_RE.sub(repl, text)
+
+        for si, step in enumerate(pb.steps):
+            cur[0] = si
+            self._walk_strings_inplace(step.arguments, patch)
+
+        for name in sorted(rewritten):
+            for si in sorted(rewritten[name]):
+                errors.append(CompileError(
+                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    message=(f"`vars.inputs.{name}` rewritten to `vars.input.params.{name}` -- the inputs= "
+                             f"route fills vars.inputs, but the Execute dialog, an API run with the trigger "
+                             f"values and a parent playbook fill vars.input.params; params works on all of them"),
+                    path=f"playbooks[{pi}].steps[{si}].arguments",
+                ))
+        for name in sorted(unknown):
+            for si in sorted(unknown[name]):
+                errors.append(CompileError(
+                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    message=(f"`vars.inputs.{name}` is filled only by a run started with inputs=, not by the "
+                             f"Execute dialog or a parent playbook's call; declare {name!r} under the start "
+                             f"step's inputVariables (and parameters:) and read `vars.input.params.{name}`"),
+                    path=f"playbooks[{pi}].steps[{si}].arguments",
+                    suggestion=f"add {name!r} to parameters: and inputVariables: on the start step",
+                ))
+
     def _steer_manual_input_param_refs(
         self, pb, pi: int, errors: list[CompileError],
     ) -> None:
@@ -309,8 +378,7 @@ class RewriterMixin:
         Run AFTER `_auto_rewrite_input_param_refs` so bare `vars.input.X`
         forms have already been promoted to their `.params.` shape.
         """
-        declared = {p for p in (pb.parameters or [])
-                    if isinstance(p, str) and p}
+        declared = self._declared_input_names(pb)
         seen: dict[str, set[int]] = {}
 
         def scan(text: str, si: int) -> None:
