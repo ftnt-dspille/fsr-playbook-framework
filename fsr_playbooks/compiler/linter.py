@@ -41,6 +41,7 @@ Severity policy:
 """
 from __future__ import annotations
 
+import difflib
 import re
 import sqlite3
 from pathlib import Path
@@ -834,6 +835,85 @@ def _check_tojson_booleans(s: Step, pi: int, si: int) -> CompileError | None:
     return None
 
 
+# `'ListName' | picklist('Value')` and `picklist('ListName', 'Value')`: the list name
+# is the part the catalog must know (the value is checked by the picklist validators).
+_PICKLIST_NAME_FILTER = re.compile(r"""['"]([^'"\n]{1,120})['"]\s*\|\s*picklist\s*\(""")
+_PICKLIST_NAME_CALL = re.compile(r"""picklist\s*\(\s*['"]([^'"\n]{1,120})['"]\s*,""")
+
+
+def _near_picklist_names(name: str, known: list[str]) -> list[str]:
+    """The real list names a wrong one most likely meant, closest first (at most three).
+
+    A bare suffix ('Status' for 'AlertStatus') is the usual slip, so names ending in it are the pool
+    when there are any; otherwise every name is. Spaces are ignored when judging closeness, and a
+    name that is not close to anything gets no guess. Several suffix matches are all offered.
+    """
+    lowered = name.lower()
+    suffix = [k for k in known if k.lower().endswith(lowered)]
+    pool = suffix or known
+
+    def closeness(k: str) -> float:
+        return difflib.SequenceMatcher(None, lowered, k.lower().replace(" ", "")).ratio()
+
+    ranked = sorted(sorted(pool), key=closeness, reverse=True)
+    if not suffix:
+        ranked = [k for k in ranked if closeness(k) >= 0.6]
+    return ranked[:3]
+
+
+def _check_picklist_names(text: str, db_path: str | Path | None) -> list[CompileError]:
+    """Every picklist NAME in a Jinja ``picklist(...)`` must exist on the box.
+
+    A wrong list name (``'Status' | picklist('Open')`` where the list is
+    ``AlertStatus``) compiled clean and failed at run time with "No picklists in
+    system with name as 'Status'". The catalog's ``picklists`` table holds the
+    list names it warmed, so a name it does not carry is reported with the nearest
+    real name. Skipped when the catalog has no picklists at all (unwarmed).
+    """
+    if not db_path:
+        return []
+    found: list[str] = []
+    for rx in (_PICKLIST_NAME_FILTER, _PICKLIST_NAME_CALL):
+        for m in rx.finditer(text):
+            if m.group(1) not in found:
+                found.append(m.group(1))
+    if not found:
+        return []
+    from .. import module_schema
+
+    try:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            known = sorted({r[0] for r in conn.execute(
+                "SELECT DISTINCT list_name FROM picklists") if r[0]})
+            strict = module_schema.catalog_is_instance(conn)
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return []
+    if not known:
+        return []
+    known_set = set(known)
+    errs: list[CompileError] = []
+    for name in found:
+        if name in known_set:
+            continue
+        near = _near_picklist_names(name, known)
+        hint = (f"did you mean {' or '.join(repr(n) for n in near)}?" if near
+                else "list_picklists shows the names on this box")
+        errs.append(CompileError(
+            code=ErrorCode.BAD_VALUE,
+            severity="error" if strict else "warning",
+            message=(f"picklist name {name!r} is not a picklist on this box; FortiSOAR fails the "
+                     f"step at run time with \"No picklists in system with name as {name!r}\""),
+            path=f"picklist({name!r})",
+            near=near[0] if near else None,
+            suggestion=hint,
+            check="picklist_name_drift",
+        ))
+    return errs
+
+
 def lint(
     text: str,
     coll: Collection | None,
@@ -852,6 +932,7 @@ def lint(
     """
     errs: list[CompileError] = []
     errs.extend(_scan_norway(text))
+    errs.extend(_check_picklist_names(text, db_path))
     if coll is not None:
         for pi, pb in enumerate(coll.playbooks):
             for si, s in enumerate(pb.steps):

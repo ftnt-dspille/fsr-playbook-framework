@@ -48,6 +48,9 @@ class FieldValueValidator:
     def __init__(self, conn: sqlite3.Connection, *, strict: bool | None = None):
         self.conn = conn
         self.conn.row_factory = sqlite3.Row
+        # Set by a trigger-filter caller: a plain label compared to a picklist field is an
+        # error there (the field holds the IRI). Find-record queries keep the lenient rule.
+        self.label_compare_is_error = False
         # Unknown field / picklist value is an error only when the catalog is
         # the target box's own schema; see the module docstring.
         if strict is None:
@@ -235,11 +238,31 @@ class FieldValueValidator:
         ).fetchall()
         valid_values = {r[0] for r in rows if r[0]}
         valid_iris = {r[1] for r in rows if r[1]}
+        # Label -> IRI for the items whose IRI the catalog knows (a shipped baseline blanks them).
+        label_iri = {r[0]: r[1] for r in rows if r[0] and r[1]}
 
         if not valid_values and not valid_iris:
             return
 
         for v in values_to_check:
+            if self.label_compare_is_error and v in label_iri and v not in valid_iris:
+                # A trigger filter compares the record's stored value, which for a picklist is
+                # the item's IRI. The bare label never matches, so the trigger silently never fires.
+                iri = label_iri[v]
+                errors.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=(
+                        f"trigger filter compares picklist field {field!r} with the plain label "
+                        f"{v!r}; a picklist field holds the item's IRI, so this never matches "
+                        f"at run time"
+                    ),
+                    path=f"{path}.value",
+                    near=iri,
+                    suggestion=f"compare with the item's IRI instead: {iri!r}",
+                    severity=self._catalog_severity,
+                    check="picklist_text_compare",
+                ))
+                continue
             if v in valid_values or v in valid_iris:
                 continue
             # The editor writes a picklist filter's value as the bare item

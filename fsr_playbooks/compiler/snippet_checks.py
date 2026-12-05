@@ -98,6 +98,11 @@ _DEFAULT_CONSTRAINTS = {
         # with "Uses of ['all'] is restricted" (and 'map'). A local named `seq`
         # ran fine, so it is not banned.
         "all", "map",
+        # Exception classes are names too. Measured on 8.0.1: `raise ConnectionError(...)`
+        # fails the step with "Uses of [ConnectionError] is restricted" at run time, so
+        # the snippet never reaches its own error handling. Only the measured name is
+        # listed: other exception classes are not known to be restricted.
+        "ConnectionError",
     }),
     "imports_allowed_by_default": False,
 }
@@ -122,6 +127,9 @@ def _banned_suggestion(name: str) -> str:
         return ("use attribute access in try/except AttributeError instead")
     if name == "enumerate":
         return "use a manual index counter instead"
+    if name == "ConnectionError":
+        return ("the sandbox restricts this exception class; print the failure text and let a "
+                "later step branch on the printed code_output instead of raising it")
     if name == "all":
         return "loop with a flag instead: ok = True; for x in xs: ok = ok and bool(x)"
     if name == "map":

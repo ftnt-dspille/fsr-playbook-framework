@@ -594,13 +594,14 @@ def _per_step_schema_checks(coll, *, live_probe: bool = False) -> list[dict[str,
 # error, so no two signatures matched.
 _ENVIRONMENT_CODES = {
     "unknown_connector": (
-        "This connector is not in this install's catalog, so verification "
-        "cannot judge these steps. That is a fact about the box, not a defect "
-        "in the playbook: re-running verify_playbook will return the same "
-        "thing. Do not try to fix the playbook to make it pass. If the "
-        "analyst asked you to EXPLAIN or describe the playbook, answer from "
-        "the YAML you already have and say which connectors could not be "
-        "checked."
+        "This connector is not in the reference catalog this check reads, so "
+        "these steps could not be judged. The catalog may be stale rather than "
+        "the box missing the connector: warm it from the box (a compile does this "
+        "for the connectors a playbook names), or confirm the connector is installed "
+        "and configured there. Only warming the catalog and re-running the check can "
+        "change this; editing the playbook will not, so do not edit it to make this pass. If the "
+        "analyst asked you to EXPLAIN or describe the playbook, answer from the YAML "
+        "you already have and say which connectors could not be checked."
     ),
 }
 

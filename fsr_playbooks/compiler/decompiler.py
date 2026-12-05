@@ -380,6 +380,40 @@ def _names_for_ids(out: dict, args: dict, db: sqlite3.Connection) -> None:
             args["config"] = row[0]
 
 
+def _friendly_message_block(msg: dict) -> dict:
+    """The authoring form of a comment's wire ``message`` block.
+
+    The box stamps the defaults the compiler would re-derive anyway (an empty
+    ``tags`` list, ``records: ''``, ``thread: false``, and the Comment type IRI),
+    so a pulled ``message`` carried them into the YAML and a published-then-pulled
+    playbook gained keys its author never wrote. Drop each one that equals its
+    default; a non-default value stays. The compiler's own wrapper ``<p>...</p>``
+    around plain text is undone too, since the compiler adds it back. Tags become
+    names and ``records`` becomes the friendly ``record:``.
+    """
+    from .resolver.normalizers import NormalizerMixin
+
+    out = dict(msg)
+    if out.get("tags") == []:
+        out.pop("tags")
+    elif isinstance(out.get("tags"), list):
+        out["tags"] = [t.rsplit("/", 1)[-1] if isinstance(t, str) and t.startswith("/api/3/tags/")
+                       else t for t in out["tags"]]
+    if out.get("thread") is False:
+        out.pop("thread")
+    if out.get("type") == NormalizerMixin._DEFAULT_MESSAGE_TYPE_IRI:
+        out.pop("type")
+    records = out.pop("records", None)
+    if records not in (None, ""):
+        out["record"] = records
+    content = out.get("content")
+    if isinstance(content, str):
+        m = re.fullmatch(r"<p>([^<]*)</p>", content)
+        if m:
+            out["content"] = m.group(1)
+    return out
+
+
 def _decompile_step(s, pb_name: str | None = None,
                      db: sqlite3.Connection | None = None) -> dict:
     """Emit a step in the canonical authoring surface:
@@ -457,7 +491,12 @@ def _decompile_step(s, pb_name: str | None = None,
             if isinstance(msg_dict, dict):
                 for _wire_k in ("parentstepid", "stepId", "stepiri"):
                     msg_dict.pop(_wire_k, None)
-            out["message"] = msg_dict
+                msg_dict = _friendly_message_block(msg_dict)
+                if set(msg_dict) == {"content"}:
+                    out["post_comment"] = msg_dict["content"]
+                    msg_dict = None
+            if msg_dict is not None:
+                out["message"] = msg_dict
 
         for _noise_key in _EDITOR_NOISE_KEYS:
             args.pop(_noise_key, None)
@@ -1148,6 +1187,16 @@ def _decompile_step(s, pb_name: str | None = None,
             out.pop("step_variables", None)
         if args:
             _hoist_args(out, args)
+
+    # A no-op terminal comes back as `connector: cyops_utilities` + `operation: no_op`.
+    # Emit it as the `end` step it was authored as: `end` compiles to that same call
+    # with the same defaults, so the round trip is stable and the YAML reads as intended.
+    if (out.get("type") == "connector" and out.get("connector") == "cyops_utilities"
+            and out.get("operation") == "no_op" and not out.get("params")
+            and out.get("config") in (None, "")):
+        out["type"] = "end"
+        for _k in ("connector", "operation", "params", "config", "pickFromTenant"):
+            out.pop(_k, None)
 
     # `for_each` is lifted OUT of `arguments:` when the IR is built from the
     # wire, so it must be put back on the step surface here or the loop is
