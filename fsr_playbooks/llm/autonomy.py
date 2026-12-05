@@ -482,7 +482,7 @@ def _corroborated(c: CorroborationCond, about: list[dict[str, Any]]) -> str | No
         if not src:
             continue
         key = src.casefold()
-        rank = (_SEV_RANK.get(f.get("severity"), 0), _finding_number(f) or 0.0)
+        rank = (_SEV_RANK.get(str(f.get("severity")), 0), _finding_number(f) or 0.0)
         if key not in best or rank > best[key]["rank"]:
             best[key] = {"rank": rank, "f": f, "name": src}
     floors = {k.casefold(): v for k, v in c.min_hits.items()}
