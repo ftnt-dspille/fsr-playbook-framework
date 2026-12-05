@@ -18,6 +18,7 @@ from .linter import lint
 from .parser import _autofix_yaml_footguns, parse_yaml
 from .reference_lint import reference_lint
 from .resolver import Resolver
+from .step_bracket_refs import normalize_step_bracket_refs
 from .teaching import enrich_diagnostics
 from .validator import validate
 
@@ -180,6 +181,9 @@ def compile_yaml(
 
     all_warnings: list[CompileError] = autofix_warnings + [
         e for e in errs if e.severity == "warning"]
+    # `vars.steps['Get_Joke']` renders empty at runtime; coerce it to the dotted
+    # form before any check reads the references (validator, lint, typed walk).
+    all_warnings.extend(normalize_step_bracket_refs(coll))
 
     def _blocked(errs: list[CompileError]) -> CompileResult:
         # Attach teaching examples to errors on high-foot-gun step types (0b).
