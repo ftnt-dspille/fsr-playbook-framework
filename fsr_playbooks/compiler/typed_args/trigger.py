@@ -406,6 +406,11 @@ def _leaf_to_filter(
 
     # Default: scalar primitive. `like`/`notlike` apply the LIKE wildcard wrap.
     emit_val = leaf.value
+    if op in ("isnull", "exists") and isinstance(emit_val, bool):
+        # The box's designer stores the flag as text: a trigger filter with a boolean
+        # `value: false` (YAML false) was published and never fired on a record whose
+        # field was set (live, 8.0.1-6095: `op: isnull, value: false` silent; `"false"` fires).
+        emit_val = "true" if emit_val else "false"
     if op in ("like", "notlike"):
         mode = wrap or "both"
         emit_val, changed = _wrap_like_value(leaf.value, mode)
