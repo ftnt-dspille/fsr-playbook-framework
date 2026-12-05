@@ -614,6 +614,17 @@ def _check_reserved_names(pb: Playbook, pi: int,
                 for var_name in s.arguments:
                     if var_name in {"step_variables"}:  # framework key, not a var
                         continue
+                    if var_name == "variables" and isinstance(s.arguments[var_name], dict):
+                        # `vars:` is the wrapper key. `variables:` is not reserved, so it became a
+                        # variable named "variables" and every name under it stayed unset (live:
+                        # vars.win_start rendered blank, the connector failed with blank Start/End).
+                        errors.append(CompileError(
+                            code=ErrorCode.BAD_VALUE,
+                            message=("set_variable takes `vars:` (vars: {name: value}); `variables:` "
+                                     "would set one variable called 'variables' and leave these names unset"),
+                            path=f"{spath}.arguments.variables",
+                        ))
+                        continue
                     names.append((var_name, var_name))
             # Reserved-name collisions are auto-renamed in resolver
             # (_auto_rename_reserved_set_var_keys) which emits a warning.
