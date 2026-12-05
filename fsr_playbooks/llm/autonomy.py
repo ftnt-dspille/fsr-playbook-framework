@@ -74,6 +74,25 @@ class EvidenceCond(_Strict):
     # risk 75+); "suspicious" also accepts a weaker one. A lookup whose result
     # the host cannot read rates nothing, so it never satisfies the rule.
     rated: Literal["malicious", "suspicious"] = "malicious"
+    # Optional evidence floor: more than one source must back the rating.
+    corroboration: CorroborationCond | None = None
+
+
+class CorroborationCond(_Strict):
+    """How many independent intel sources must back the rating. A lone
+    lookup (VirusTotal 3 of 92 engines) is a weak basis for an unattended
+    block, so a rule can demand more than one source rating the target."""
+    # Sources (matched case-insensitively against the finding's source) whose
+    # malicious rating is enough on its own, e.g. a vendor's own rating.
+    sufficient_alone: list[str] = Field(default_factory=list)
+    # Otherwise this many DISTINCT sources must agree (two lookups of one
+    # source count once).
+    min_sources: int = Field(default=2, ge=1)
+    # How a supporting source must rate to agree.
+    agree_rated: Literal["malicious", "suspicious"] = "suspicious"
+    # Per source: its numeric score (engine hits, percent, or risk) must reach
+    # this for its rating to count at all. A score the host cannot read fails.
+    min_hits: dict[str, float] = Field(default_factory=dict)
 
 
 class RuleWhen(_Strict):
@@ -442,6 +461,59 @@ def _said(entry: dict[str, Any]) -> str:
     return f"{src}: {f['verdict']}{score}"
 
 
+_SEV_RANK = {"error": 3, "warning": 2, "ok": 1}
+_NUM_RE = re.compile(r"\s*(\d+(?:\.\d+)?)\s*(?:/\s*\d+(?:\.\d+)?|%)?\s*")
+
+
+def _finding_number(finding: dict[str, Any]) -> float | None:
+    """The numeric score of a finding: the numerator of 'm/t' ('5/92' is 5),
+    or the number of 'N%' / 'N/100'. None when it cannot be read."""
+    m = _NUM_RE.fullmatch(str(finding.get("score_str") or ""))
+    return float(m.group(1)) if m else None
+
+
+def _corroborated(c: CorroborationCond, about: list[dict[str, Any]]) -> str | None:
+    """None when the lookups about one target meet the corroboration floor,
+    else the reason in plain words."""
+    best: dict[str, dict[str, Any]] = {}
+    for e in about:
+        f = e.get("finding") or {}
+        src = str(f.get("source") or "").strip()
+        if not src:
+            continue
+        key = src.casefold()
+        rank = (_SEV_RANK.get(str(f.get("severity")), 0), _finding_number(f) or 0.0)
+        if key not in best or rank > best[key]["rank"]:
+            best[key] = {"rank": rank, "f": f, "name": src}
+    floors = {k.casefold(): v for k, v in c.min_hits.items()}
+    alone = {a.casefold() for a in c.sufficient_alone}
+    mal: list[str] = []
+    agree: list[str] = []
+    notes: list[str] = []
+    agree_sev = _RATED_SEVERITIES[c.agree_rated]
+    for key, b in best.items():
+        f = b["f"]
+        f_sev = f.get("severity")
+        need = floors.get(key)
+        if need is not None:
+            n = _finding_number(f)
+            if n is None or n < need:
+                notes.append(f"{b['name']} {f.get('score_str') or 'unreadable'} is below the "
+                             f"{need:g} this rule needs")
+                continue
+        if f_sev in _RATED_SEVERITIES["malicious"]:
+            mal.append(key)
+        if f_sev in agree_sev:
+            agree.append(key)
+    if any(k in alone for k in mal):
+        return None
+    if mal and len(agree) >= c.min_sources:
+        return None
+    asked = (f"{' or '.join(c.sufficient_alone)} rating it malicious, or " if c.sufficient_alone else "")
+    why = f"needs {asked}{c.min_sources} sources agreeing; {len(agree)} did"
+    return "; ".join([*notes, why])
+
+
 def evaluate(policy: Policy, call: Call, *, verdicts: list[dict[str, Any]],
              registry: dict[str, dict[str, Any]],
              counter: Counter | None = None,
@@ -551,6 +623,10 @@ def evaluate(policy: Policy, call: Call, *, verdicts: list[dict[str, Any]],
                     said = "; ".join(_said(e) for e in about)
                     failed.append(f"no threat-intel lookup rated {t} "
                                   f"{w.evidence.rated} ({said})")
+                elif w.evidence.corroboration is not None:
+                    why = _corroborated(w.evidence.corroboration, about)
+                    if why:
+                        failed.append(f"{t} is not corroborated: {why}")
     elif w.evidence is not None:
         failed.append("no verdict to cite evidence")
 
