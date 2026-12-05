@@ -1,10 +1,12 @@
 """Three defects found by running playbooks on a live 8.0 box, each of which
 compiled green and then silently did nothing:
 
-1. `vars.steps['Analyst IP Action']` -- the display name in subscript form.
-   Step keys replace spaces with underscores (the run env keys are
-   `Fetch_Alert`, `Read_Full_Alert`, ...). A repair turn "fixed" a broken
-   reference this way; the subscript spelling was never checked.
+1. `vars.steps['Analyst IP Action']` and `vars.steps['Analyst_IP_Action']`
+   -- the subscript spellings. Step outputs resolve only through the dotted
+   underscored name (`vars.steps.Analyst_IP_Action`): on a live run the
+   bracket form rendered empty while the dotted form rendered the value. The
+   compiler now coerces both bracket spellings to the dotted form and reports
+   the rewrite.
 2. A find_record's output is a plain LIST of records (with or without
    `partial:`). `.records` and `['hydra:member']` -- both of which our own
    docs taught -- render empty.
@@ -57,10 +59,13 @@ def test_the_underscore_key_resolves(ref):
     assert _fixes(GATE.replace("REF", ref)) == []
 
 
-def test_the_display_name_in_a_subscript_is_an_error_naming_the_key():
-    (fix,) = _fixes(GATE.replace("REF", "vars.steps['Analyst IP Action']"))
-    assert "replace spaces with underscores" in fix["message"]
-    assert fix["suggestion"] == "use vars.steps.Analyst_IP_Action"
+def test_the_bracket_spellings_are_coerced_to_the_dotted_form():
+    res = compile_yaml(GATE.replace("REF", "vars.steps['Analyst IP Action']"), DB_PATH)
+    assert res.ok, [e.message for e in res.errors if e.severity != "warning"]
+    assert "vars.steps.Analyst_IP_Action" in str(res.fsr_json)
+    assert "vars.steps['" not in str(res.fsr_json)
+    rewrites = [e.message for e in res.errors if "rewrote" in e.message]
+    assert rewrites and "vars.steps['Analyst IP Action']" in rewrites[0]
 
 
 def test_an_unknown_subscript_key_is_an_error():
