@@ -96,13 +96,13 @@ fetch can.
    branch); that entry has `display`, `default: true`, `next` and no
    `when`.
 
-4. Manual input steps -- prompt body under `arguments:`, branch
-   buttons under step-level `options:`:
+4. Manual input steps -- the prompt's `title:` and `description:` and
+   the branch buttons under `options:`, all at the step level (the
+   `arguments:` wrapper is deprecated and only auto-hoisted):
        - type: manual_input
          name: Ask User
-         arguments:
-           title: "Approve?"
-           description: "Confirm before proceeding."
+         title: "Approve?"
+         description: "Confirm before proceeding."
          options:
            - display: Approve
              primary: true
@@ -110,7 +110,7 @@ fetch can.
            - display: Reject
              next: Stop Here
    The first option is primary unless another is marked. Recognized
-   `arguments:` keys come from `get_step_type(manual_input)` --
+   step keys come from `get_step_type(manual_input)` --
    call that to learn the schema before writing input fields.
    Pick the most specific input `kind:` for each field -- `ipv4`,
    `ipv6`, `email`, `url`, `domain`, `filehash`, `integer`, etc.
