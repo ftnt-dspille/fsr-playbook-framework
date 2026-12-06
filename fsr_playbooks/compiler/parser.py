@@ -514,13 +514,18 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     explicit.setdefault(k, v)
                 s_raw.clear()
                 s_raw.update(explicit)
+                # The hoisted keys land on the step exactly as if they had been written at the top level (live:
+                # title/description under the wrapper and at the step level stored the same input schema), so
+                # the warning names the step-level form to write instead.
+                hint = (" For manual_input, write title, description and inputs at the step level, "
+                        "the way options is written") if stype == "manual_input" else ""
                 errors.append(CompileError(
                     code=ErrorCode.BAD_VALUE,
                     severity="warning",
                     message=(
                         "`arguments:` wrapper auto-hoisted to the step level "
                         "(the wrapper is deprecated; write step arguments as "
-                        "top-level keys)"
+                        f"top-level keys){hint}"
                     ),
                     path=f"{sp}.arguments",
                 ))
