@@ -328,9 +328,9 @@ step (`type: start` with `module:`) and a `manual_input` step. Each entry:
 |---|---|---|
 | `text`, `textarea`, `richtext`, `html`, `password` | text field of that editor | string |
 | `email`, `url`, `domain`, `ipv4`, `ipv6`, `filehash`, `phone` | text field validated to that format | string |
-| `integer`, `decimal` | numeric field | number |
+| `integer` (`number` is an alias), `decimal` | numeric field | number |
 | `datetime` (`date` is an alias) | date picker | epoch integer, not an ISO string |
-| `checkbox` | checkbox | boolean |
+| `checkbox` (`boolean` is an alias) | checkbox | boolean |
 | `select` | Dynamic List: a fixed set from `options:` | the plain string chosen |
 | `multiselect` | Dynamic List with multi-select | list of strings |
 | `picklist` | managed picklist (typeahead) | the picklist value |

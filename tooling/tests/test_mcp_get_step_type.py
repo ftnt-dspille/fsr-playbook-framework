@@ -97,10 +97,16 @@ def test_manual_input_markdown_warns_about_traps():
 # ---- slim vs verbose payload size --------------------------------
 
 def test_default_response_is_slim():
-    """manual_input slim is well under the old 5 KB and nowhere near
-    the 18 KB code_snippet hit."""
+    """manual_input / start carry the complete `## input fields` catalog
+    (generated from the compiler constants), so their slim payload is a bit
+    larger -- but still a fraction of the old 5 KB raw dump and nowhere near
+    the 18 KB code_snippet hit. A step with no input form stays tiny."""
     r = mcp_server.get_step_type("manual_input")
-    assert _size(r) < 2800, f"manual_input slim is {_size(r)} chars"
+    assert _size(r) < 5000, f"manual_input slim is {_size(r)} chars"
+    r = mcp_server.get_step_type("start")
+    assert _size(r) < 5000, f"start slim is {_size(r)} chars"
+    r = mcp_server.get_step_type("decision")
+    assert _size(r) < 2800, f"decision slim is {_size(r)} chars"
 
 
 def test_code_snippet_default_avoids_18k_blob():
