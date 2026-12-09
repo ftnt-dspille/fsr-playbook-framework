@@ -213,21 +213,20 @@ Example:
 ```yaml
 type: manual_input
     name: Triage Decision
-    arguments:
-      title: Confirm triage
-      description: Review the alert details and approve.
-      inputs:
-      - name: comment
-        kind: textarea
-        label: Analyst comment
-        required: true
-      - name: severity
-        kind: select
-        label: Severity
-        options:
-        - Low
-        - Medium
-        - High
+    title: Confirm triage
+    description: Review the alert details and approve.
+    inputs:
+    - name: comment
+      kind: textarea
+      label: Analyst comment
+      required: true
+    - name: severity
+      kind: select
+      label: Severity
+      options:
+      - Low
+      - Medium
+      - High
     options:
     - display: Approve
       primary: true
@@ -430,9 +429,8 @@ emails populated) are structurally rejected.
 ```yaml
 - type: manual_input
   name: Ask User
-  arguments:
-    title: "Approve?"
-    description: "Confirm before proceeding."
+  title: "Approve?"
+  description: "Confirm before proceeding."
   options:
     - display: Approve
       primary: true

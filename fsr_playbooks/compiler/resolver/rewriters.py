@@ -486,6 +486,44 @@ class RewriterMixin:
                     value[i] = fn(v)
                 else:
                     cls._walk_strings_inplace(v, fn)
+
+    def _auto_coerce_timestamp_calls(self, pb, pi: int, errors: list[CompileError]) -> None:
+        """Rewrite ``arrow...timestamp()`` to ``arrow...int_timestamp`` and warn.
+
+        On FortiSOAR 8.0.1 the box's arrow exposes ``timestamp`` as an int property, so the Python
+        call form fails at run time with ``'int' object is not callable``. The property form renders
+        the epoch int. The rewrite is warning-level: the author's intent (an epoch) is unambiguous.
+        """
+        from ..time_exprs import coerce_timestamp_calls
+
+        for si, step in enumerate(pb.steps):
+            if not isinstance(step.arguments, dict) and not getattr(step, "for_each", None):
+                continue
+            for field_name in ("arguments", "for_each"):
+                container = getattr(step, field_name, None)
+                if not container:
+                    continue
+                hits: list[int] = []
+
+                def _patch(text: str) -> str:
+                    if "timestamp()" not in text:
+                        return text
+                    new, n = coerce_timestamp_calls(text)
+                    hits.append(n)
+                    return new
+
+                self._walk_strings_inplace(container, _patch)
+                if hits:
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE,
+                        message=(f"step {step.id!r}: arrow ... .timestamp() was rewritten to "
+                                 f".int_timestamp ({sum(hits)} use(s)); on FortiSOAR 8.0.1 timestamp "
+                                 f"is an int property and the call form fails at run time"),
+                        path=f"playbooks[{pi}].steps[{si}].{field_name}",
+                        suggestion="write .int_timestamp (no parentheses) in new playbooks",
+                        severity="warning",
+                    ))
+
     def _auto_rename_reserved_set_var_keys(
         self, pb, pi: int, errors: list[CompileError],
     ) -> dict[str, str]:

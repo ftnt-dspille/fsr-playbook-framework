@@ -1522,6 +1522,19 @@ def _check_undefined_bare_names(pb: Playbook) -> list[Diagnostic]:
                 if not isinstance(val, str) or "{{" not in val:
                     continue
                 for name, _lineno in find_undefined_bare_names(val):
+                    if name == "now":
+                        # Live 8.0.1: now() is not defined. The step fails with CS-WF-5, it does
+                        # not render empty, so this is a required fix, not a warning.
+                        from .time_exprs import NOW_CALL_HINT
+                        diags.append(Diagnostic(
+                            code="jinja_now_undefined",
+                            message=(f"now() in step {s.id!r} is undefined on FortiSOAR "
+                                     f"(the step fails at run time)"),
+                            step=s.id, path=f"{field_name}.{sub}",
+                            severity="error",
+                            suggestion=NOW_CALL_HINT,
+                        ))
+                        continue
                     diags.append(Diagnostic(
                         code="jinja_undefined_variable",
                         message=(

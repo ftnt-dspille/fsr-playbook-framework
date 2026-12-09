@@ -226,10 +226,13 @@ def compile_yaml(
         return _blocked(errs)
 
     # Reference lint (warning-only): catch a bad `vars.steps.X.foo` offline.
-    # Runs last, on a fully-resolved IR, and never blocks -- see reference_lint.
+    # Runs last, on a fully-resolved IR; only its hard codes (now()) block -- see reference_lint.
     if reference_lint_enabled:
-        all_warnings.extend(reference_lint(coll, existing=all_warnings,
-                                           db_path=str(db_path)))
+        lint_errs = reference_lint(coll, existing=all_warnings, db_path=str(db_path))
+        all_warnings.extend(lint_errs)
+        # Hard walker codes (now(): undefined on FortiSOAR) block; everything else stays advisory.
+        if any(e.severity == "error" for e in lint_errs):
+            return _blocked(all_warnings)
     enrich_diagnostics(coll, all_warnings)
 
     return CompileResult(fsr_json=emit(coll), errors=all_warnings, ir=coll)

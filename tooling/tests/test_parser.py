@@ -500,3 +500,62 @@ def test_decompiler_escape_keys_not_flagged():
     )
     assert not any(e.code is ErrorCode.UNKNOWN_PARAM and e.path.endswith(".unlabeled_next")
                    for e in errs)
+
+
+def _ask_step(text):
+    coll, errs = parse_yaml(text)
+    assert coll is not None
+    step = next(s for s in coll.playbooks[0].steps if s.name == "Ask")
+    return step, errs
+
+
+_ASK = """
+collection: A
+playbooks:
+  - name: P
+    steps:
+      - name: Start
+        type: start
+        next: Ask
+      - name: Ask
+        type: manual_input
+{body}        options:
+          - display: Approve
+            primary: true
+            next: Done
+      - name: Done
+        type: end
+"""
+
+
+def test_manual_input_title_and_description_at_the_step_level_compile_clean():
+    # The step-level form is the one to write: no hoist warning, and the prompt's title and description land
+    # in the step's arguments, the same as the deprecated wrapper form (live: both stored the same input schema).
+    step, errs = _ask_step(_ASK.format(body="        title: Approve?\n"
+                                            "        description: Confirm before proceeding.\n"))
+    assert not [e for e in errs if "auto-hoisted" in e.message]
+    assert step.arguments["title"] == "Approve?"
+    assert step.arguments["description"] == "Confirm before proceeding."
+    wrapped, _ = _ask_step(_ASK.format(body="        arguments:\n          title: Approve?\n"
+                                             "          description: Confirm before proceeding.\n"))
+    assert wrapped.arguments == step.arguments
+
+
+def test_manual_input_wrapper_warning_names_the_step_level_form():
+    text = """
+collection: A
+playbooks:
+  - name: P
+    steps:
+      - name: Ask
+        type: manual_input
+        arguments:
+          title: Approve?
+        options:
+          - display: Approve
+            primary: true
+            next: Ask
+"""
+    coll, errs = parse_yaml(text)
+    msgs = [e.message for e in errs if "auto-hoisted" in e.message]
+    assert msgs and "write title, description and inputs at the step level" in msgs[0]
