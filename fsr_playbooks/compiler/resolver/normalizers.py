@@ -147,7 +147,7 @@ _INGESTION_TRIGGER_KEYS = {
     "type", "uuid",
 }
 _RECORD_ACTION_FRIENDLY = {"module", "modules", "button_label", "title", "requires_record", "run_mode",
-                           "inputVariables", "mock_result"}
+                           "inputs", "inputVariables", "mock_result"}
 _RECORD_ACTION_CANONICAL = _TRIGGER_OPTION_KEYS | {
     "inputVariables", "resources", "route", "singleRecordExecution", "noRecordExecution",
     "executeButtonText", "displayConditions", "_promptexpanded", "showToasterMessage",
@@ -165,14 +165,50 @@ _TRIGGER_INPUT_SHAPES: dict[str, tuple[str, str] | None] = {
     "textarea": ("text", "string"),
     "richtext": ("text", "string"),
     "html": ("text", "string"),
+    "password": ("text", "string"),
+    # text-dataType sub-formats (webAddress.html family)
+    "email": ("text", "string"),
+    "url": ("text", "string"),
+    "domain": ("text", "string"),
+    "ipv4": ("text", "string"),
+    "ipv6": ("text", "string"),
+    "phone": ("text", "string"),
+    "filehash": ("text", "string"),
     "integer": ("integer", "integer"),
+    "decimal": ("decimal", "number"),
+    "datetime": ("datetime", "integer"),
     "checkbox": ("checkbox", "boolean"),
+    "dynamicList": ("dynamicList", "array"),
     "file": ("file", "string"),
+    "emailTemplate": ("emailTemplate", "string"),
+    "object": ("object", "object"),
     "picklist": ("picklist", "picklists"),
     "multiselectpicklist": ("multiselectpicklist", "picklists"),
     "lookup": None,
 }
 _TRIGGER_INPUT_NEEDS_SOURCE = {"picklist", "multiselectpicklist", "lookup"}
+
+# Operators FSR's visibilityQuery filters accept (friendly `visible_when:` keys).
+_VISIBLE_WHEN_OPS = ("eq", "neq", "lt", "lte", "gt", "gte", "in", "nin", "isnull")
+_VISIBLE_WHEN_LIST_OPS = {"in", "nin"}
+
+
+def _picklist_data_source(list_name: str) -> dict[str, Any]:
+    """The dataSource a picklist field carries: every value of one managed list,
+    in display order. Shape from a live 8.0.1 playbook (the bare `picklist:` key
+    is not stored by FSR, so the dataSource is the whole binding)."""
+    return {
+        "model": "picklists",
+        "query": {
+            "sort": [{"field": "orderIndex", "direction": "ASC"}],
+            "logic": "AND",
+            "filters": [{"field": "listName__name", "value": list_name, "operator": "eq"}],
+        },
+    }
+
+
+# Default value FSR writes on an emailTemplate field when none is set.
+_EMAIL_TEMPLATE_DEFAULT = {"content": "", "selectedTemplate": None, "subject": None}
 
 
 def _complete_trigger_input_variables(
@@ -578,6 +614,22 @@ class NormalizerMixin:
         if not a.get("route"):
             seed = (button_label or step.name or "") + "|" + ",".join(sorted(modules))
             a["route"] = str(_uuidmod.uuid5(_uuidmod.NAMESPACE_OID, seed))
+        # Two ways to declare the Execute form: the friendly `inputs:` list
+        # (expanded here, same as manual_input's) or the raw `inputVariables:`
+        # escape hatch. Both at once is ambiguous, so it is an error.
+        if "inputs" in a:
+            raw_inputs = a.pop("inputs")
+            if "inputVariables" in a:
+                errors.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=("a start step takes `inputs:` (friendly) or "
+                             "`inputVariables:` (raw), not both"),
+                    path=f"{path}.arguments",
+                    suggestion="keep `inputs:` and drop `inputVariables:`",
+                ))
+            else:
+                a["inputVariables"] = self._expand_input_variables(
+                    raw_inputs, path, errors)
         a.setdefault("inputVariables", [])
         a["inputVariables"] = _complete_trigger_input_variables(
             a["inputVariables"], f"{path}.arguments.inputVariables", errors)
@@ -1414,18 +1466,32 @@ class NormalizerMixin:
         """Expand the friendly `inputs:` list into FSR's canonical
         inputVariables shape.
 
+        Used by `manual_input` (`inputs:`) and by a record-action start step
+        (`inputs:` on `type: start` with `module:`), so one friendly form drives
+        both input forms.
+
         Friendly per-field keys:
           name      -- required; variable name (referenced after resume as
-                      `vars.steps.<step_name>.input.<name>`)
-          kind      -- required; one of text, textarea, richtext, email,
-                      url, password, integer, checkbox, select, datetime,
-                      json. Determines formType / dataType / templateUrl.
+                      `vars.steps.<step_name>.input.<name>`, or on a start step as
+                      `vars.input.params.<name>`)
+          kind      -- required; one of the keys of `_INPUT_FIELD_KINDS`
+                      (text, textarea, richtext, html, password, email, url,
+                      domain, ipv4, ipv6, filehash, phone, integer, decimal,
+                      checkbox, datetime, select, multiselect, picklist,
+                      multiselectpicklist, lookup, emailTemplate, file, image,
+                      json). Determines formType / dataType / templateUrl.
           label     -- display label; defaults to `name`
           tooltip   -- optional helper text
           required  -- bool, default false
           default   -- default value (literal or jinja)
-          options   -- for kind=select; list of strings or jinja that
+          options   -- for kind=select/multiselect; list of strings or jinja that
                       resolves to a list
+          picklist  -- for kind=picklist/multiselectpicklist; the managed FSR
+                      picklist's name (e.g. Severity). Compiles to a dataSource.
+          module    -- for kind=lookup; the module the typeahead searches
+                      (people, alerts, indicators, ...). Compiles to a dataSource.
+          visible_when -- optional condition on another input; the field only
+                      shows while it holds. See `_build_visibility_query`.
 
         Already-expanded entries (those carrying their own formType +
         templateUrl) pass through untouched, so authors who need a
@@ -1435,10 +1501,11 @@ class NormalizerMixin:
         if not isinstance(raw, list):
             errors.append(CompileError(
                 code=ErrorCode.BAD_VALUE,
-                message="manual_input.arguments.inputs must be a list",
+                message="`inputs:` must be a list of input mappings",
                 path=f"{path}.arguments.inputs",
             ))
             return []
+        visibility_refs: list[tuple[str, list[str], str]] = []
         out: list[dict[str, Any]] = []
         for i, item in enumerate(raw):
             ipath = f"{path}.arguments.inputs[{i}]"
@@ -1472,8 +1539,7 @@ class NormalizerMixin:
                     "ip": "ipv4", "ipaddress": "ipv4", "ipv": "ipv4",
                     "hash": "filehash", "sha256": "filehash",
                     "sha1": "filehash", "md5": "filehash",
-                    "string": "text", "str": "text", "phone": "phonenumber",
-                    "tel": "phonenumber", "bool": "checkbox",
+                    "string": "text", "str": "text", "tel": "phone", "bool": "checkbox",
                     "boolean": "checkbox", "int": "integer", "num": "integer",
                     "number": "integer", "dropdown": "select",
                     "list": "select", "datetime-local": "datetime",
@@ -1524,7 +1590,7 @@ class NormalizerMixin:
             # Strict per-entry whitelist -- surface obvious typos.
             allowed = {"name", "kind", "type", "label", "tooltip",
                        "required", "default", "options", "module",
-                       "picklist", "tooltip"}
+                       "picklist", "visible_when"}
             unknown = sorted(set(item) - allowed)
             if unknown:
                 errors.append(CompileError(
@@ -1536,10 +1602,13 @@ class NormalizerMixin:
                     path=ipath,
                     suggestion=(
                         "friendly keys: name, kind, label, tooltip, "
-                        "required, default, options"
+                        "required, default, options, module, picklist, visible_when"
                     ),
                 ))
                 continue
+            default = item.get("default")
+            if kind == "emailTemplate" and default is None:
+                default = dict(_EMAIL_TEMPLATE_DEFAULT)
             field: dict[str, Any] = {
                 "name": name,
                 "type": spec["type"],
@@ -1550,9 +1619,10 @@ class NormalizerMixin:
                 "dataType": spec["dataType"],
                 "formType": spec["formType"],
                 "required": bool(item.get("required", False)),
+                "collection": bool(spec.get("collection", False)),
                 "_expanded": True,
                 "templateUrl": spec["templateUrl"],
-                "defaultValue": item.get("default"),
+                "defaultValue": default,
                 "_previousName": "",
                 "playbookField": True,
                 "jinjaExpressionView": True,
@@ -1591,7 +1661,7 @@ class NormalizerMixin:
                 field["options"] = opts
                 # dynamicList-specific keys the live UI writes; without them the
                 # widget can fail to bind and render an empty control.
-                field["collection"] = False
+                # (`collection` came from the kind's spec: true for multiselect.)
                 field["searchable"] = False
                 field["mmdUpdate"] = True
                 field["lengthConstraint"] = True
@@ -1611,10 +1681,14 @@ class NormalizerMixin:
                     ))
                     continue
                 field["type"] = module
-            # picklist → `picklist:` names the FSR-managed list to bind to.
+                # A lookup's dataSource is the module it searches; without it the
+                # typeahead has nothing to query.
+                field["dataSource"] = {"model": module}
+            # picklist → a dataSource over every value of the named managed list.
+            # FSR stores the binding as dataSource only (no bare `picklist` key).
             if kind in ("picklist", "multiselectpicklist"):
                 pl = item.get("picklist") or item.get("options")
-                if not pl:
+                if not pl or not isinstance(pl, str):
                     errors.append(CompileError(
                         code=ErrorCode.MISSING_FIELD,
                         message=(f"`kind: {kind}` needs `picklist: "
@@ -1623,9 +1697,126 @@ class NormalizerMixin:
                         suggestion="picklist: Severity",
                     ))
                     continue
-                field["picklist"] = pl
+                field["dataSource"] = _picklist_data_source(pl)
+            elif kind == "file" or kind == "image":
+                field["dataSource"] = {"model": "files"}
+            if "visible_when" in item:
+                built = self._build_visibility_query(
+                    item["visible_when"], ipath, errors)
+                if built is None:
+                    continue
+                query, refs = built
+                field["_addVisibilityConditions"] = True
+                field["visibilityQuery"] = query
+                visibility_refs.append((name, refs, ipath))
             out.append(field)
+        # A visibility condition on an input this form does not declare can
+        # never match, so the field would stay hidden for good.
+        declared = {f.get("name") for f in out if isinstance(f, dict)}
+        for fname, refs, ipath in visibility_refs:
+            for ref in refs:
+                if ref not in declared:
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE,
+                        severity="warning",
+                        message=(f"visible_when on {fname!r} reads {ref!r}, which "
+                                 "is not an input of this form -- the field "
+                                 "will stay hidden"),
+                        path=f"{ipath}.visible_when",
+                    ))
         return out
+
+    def _build_visibility_query(
+        self, spec: Any, ipath: str, errors: list[CompileError],
+    ) -> tuple[dict[str, Any], list[str]] | None:
+        """Compile a friendly `visible_when:` into FSR's visibilityQuery.
+
+        Forms accepted:
+          visible_when: {field: scenario, eq: Specify}                 # one condition
+          visible_when: [{field: a, eq: x}, {field: b, in: [y, z]}]    # ANDed
+          visible_when: {logic: OR, conditions: [{...}, {...}]}        # explicit logic
+
+        Each condition names another input in `field:` and exactly one
+        operator key: eq, neq, lt, lte, gt, gte, in, nin, isnull. `in`/`nin`
+        take a list. `isnull: true` tests for an empty value.
+
+        Returns (visibilityQuery, [field names read]), or None after recording
+        an error.
+        """
+        vpath = f"{ipath}.visible_when"
+        logic = "AND"
+        if isinstance(spec, dict) and "conditions" in spec:
+            logic = str(spec.get("logic", "AND")).upper()
+            conds = spec.get("conditions")
+        elif isinstance(spec, dict):
+            conds = [spec]
+        elif isinstance(spec, list):
+            conds = spec
+        else:
+            errors.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                message="visible_when must be a mapping or a list of mappings",
+                path=vpath,
+                suggestion="visible_when: {field: scenario, eq: Specify}",
+            ))
+            return None
+        if logic not in ("AND", "OR"):
+            errors.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                message=f"visible_when logic must be AND or OR; got {logic!r}",
+                path=f"{vpath}.logic",
+            ))
+            return None
+        if not isinstance(conds, list) or not conds:
+            errors.append(CompileError(
+                code=ErrorCode.MISSING_FIELD,
+                message="visible_when needs at least one condition",
+                path=f"{vpath}.conditions" if isinstance(spec, dict) else vpath,
+            ))
+            return None
+        filters: list[dict[str, Any]] = []
+        refs: list[str] = []
+        for j, cond in enumerate(conds):
+            cpath = f"{vpath}[{j}]"
+            if not isinstance(cond, dict) or not isinstance(cond.get("field"), str) or not cond.get("field"):
+                errors.append(CompileError(
+                    code=ErrorCode.MISSING_FIELD,
+                    message="each visible_when condition needs `field:` -- the name of another input",
+                    path=cpath,
+                    suggestion="{field: scenario, eq: Specify}",
+                ))
+                return None
+            ops = [k for k in cond if k != "field"]
+            if len(ops) != 1 or ops[0] not in _VISIBLE_WHEN_OPS:
+                errors.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=(f"visible_when condition on {cond['field']!r} needs exactly "
+                             f"one operator key: {', '.join(_VISIBLE_WHEN_OPS)}"),
+                    path=cpath,
+                ))
+                return None
+            op = ops[0]
+            value = cond[op]
+            if op == "isnull":
+                if value is not True:
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE,
+                        message="visible_when `isnull:` takes `true` (the field is empty)",
+                        path=cpath,
+                    ))
+                    return None
+                value = None
+            elif op in _VISIBLE_WHEN_LIST_OPS and not isinstance(value, list):
+                errors.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=f"visible_when `{op}:` needs a list of values",
+                    path=cpath,
+                    suggestion=f"{op}: [A, B]",
+                ))
+                return None
+            filters.append({"field": cond["field"], "operator": op, "value": value})
+            refs.append(cond["field"])
+        return {"sort": [], "limit": 30, "logic": logic, "filters": filters}, refs
 
     def _normalize_decision_args(
         self, step: Step, path: str, errors: list[CompileError],
@@ -2233,6 +2424,20 @@ class NormalizerMixin:
         Mirrors the canonical default observed in every live playbook.
         """
         a = step.arguments if isinstance(step.arguments, dict) else {}
+        if "inputs" in a and errors is not None:
+            # `inputs:` is the Execute form of a record action. A designer-only
+            # start (no `module:`) has no form to draw, so the inputs would be
+            # dropped silently; say so instead.
+            errors.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                message=("`inputs:` on a start step needs `module:` -- without a "
+                         "module the step is the designer-only Run button, which "
+                         "draws no input form"),
+                path=f"{path}.arguments.inputs",
+                suggestion=("add `module: alerts` (or the module the Execute menu "
+                            "should appear on), or drop `inputs:`"),
+            ))
+            return
         if errors is not None and self._check_unknown_keys(
             # A decompiled record action can arrive as a bare start carrying its wire keys.
             a, "start", _RECORD_ACTION_FRIENDLY, _RECORD_ACTION_CANONICAL | _INGESTION_TRIGGER_KEYS,

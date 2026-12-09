@@ -222,27 +222,34 @@ class PicklistMixin:
         "url":      {"formType": "url",      "dataType": "text", "type": "string",  "templateUrl": _WEBADDR},
         "phone":    {"formType": "phone",    "dataType": "text", "type": "string",  "templateUrl": _WEBADDR},
         "filehash": {"formType": "filehash", "dataType": "text", "type": "string",  "templateUrl": _WEBADDR},
-        # numeric
-        "integer":  {"formType": "integer",  "dataType": "text", "type": "integer", "templateUrl": _INPUT_HTML},
-        "number":   {"formType": "integer",  "dataType": "text", "type": "integer", "templateUrl": _INPUT_HTML},
-        "decimal":  {"formType": "decimal",  "dataType": "text", "type": "number",  "templateUrl": _INPUT_HTML},
+        # numeric. integer/decimal/datetime rows follow the dominant shape in
+        # the reference corpus (formType == dataType, typed templateUrl).
+        "integer":  {"formType": "integer",  "dataType": "integer", "type": "integer", "templateUrl": "app/components/form/fields/integer.html"},
+        "number":   {"formType": "integer",  "dataType": "integer", "type": "integer", "templateUrl": "app/components/form/fields/integer.html"},
+        "decimal":  {"formType": "decimal",  "dataType": "decimal", "type": "number",  "templateUrl": "app/components/form/fields/number.html"},
         # bool
         "checkbox": {"formType": "checkbox", "dataType": "checkbox", "type": "boolean", "templateUrl": "app/components/form/fields/checkbox.html"},
         "boolean":  {"formType": "checkbox", "dataType": "checkbox", "type": "boolean", "templateUrl": "app/components/form/fields/checkbox.html"},
-        # date / time
-        "datetime": {"formType": "datetime", "dataType": "text", "type": "string",  "templateUrl": _INPUT_HTML},
-        "date":     {"formType": "date",     "dataType": "text", "type": "string",  "templateUrl": _INPUT_HTML},
+        # date / time. FSR's Execute dialog has one date type, `datetime`; its
+        # value is an epoch integer, not an ISO string. `date` is an alias for it.
+        "datetime": {"formType": "datetime", "dataType": "datetime", "type": "integer", "templateUrl": "app/components/form/fields/datetime.html"},
+        "date":     {"formType": "datetime", "dataType": "datetime", "type": "integer", "templateUrl": "app/components/form/fields/datetime.html"},
         # selectors. `select` is the friendly name for FSR's "Dynamic List"
-        # (static enum). Distinct from `picklist` (FSR-managed list) and
-        # `multiselect`/`multiselectpicklist` (their multi-value variants).
+        # (static enum); `multiselect` is the same widget with collection=true.
+        # `picklist` is FSR-managed (typeahead over a picklist's values);
+        # `multiselectpicklist` is its collection variant.
         "select":             {"formType": "dynamicList",         "dataType": "dynamicList", "type": "array",     "templateUrl": "app/components/form/fields/dynamicList.html"},
-        "multiselect":        {"formType": "multiselect",         "dataType": "dynamicList", "type": "array",     "templateUrl": "app/components/form/fields/dynamicList.html"},
+        "multiselect":        {"formType": "dynamicList",         "dataType": "dynamicList", "type": "array",     "templateUrl": "app/components/form/fields/dynamicList.html", "collection": True},
         "picklist":           {"formType": "picklist",            "dataType": "picklist",    "type": "picklists", "templateUrl": "app/components/form/fields/typeahead.html"},
-        "multiselectpicklist":{"formType": "multiselectpicklist", "dataType": "picklist",    "type": "picklists", "templateUrl": "app/components/form/fields/typeahead.html"},
+        "multiselectpicklist":{"formType": "multiselectpicklist", "dataType": "multiselectpicklist", "type": "picklists", "templateUrl": "app/components/form/fields/typeahead.multiselect.html", "collection": True},
         # lookup -- `type` is overridden per-field with the target module name
         # (people / indicators / alerts / etc.); see _expand_input_variables.
         "lookup":   {"formType": "lookup", "dataType": "lookup", "type": "lookup", "templateUrl": "app/components/form/fields/typeahead.html"},
-        # files / structured
+        # emailTemplate -- the Email Content field (subject/content/selectedTemplate
+        # object). Shape from the reference corpus.
+        "emailTemplate": {"formType": "emailTemplate", "dataType": "emailTemplate", "type": "string", "templateUrl": "app/components/form/fields/emailTemplate.html"},
+        # files / structured. file/image carry a `files` dataSource (see
+        # _expand_input_variables).
         "file":     {"formType": "file",   "dataType": "file",   "type": "string", "templateUrl": "app/components/form/fields/file.html"},
         "image":    {"formType": "image",  "dataType": "file",   "type": "string", "templateUrl": "app/components/form/fields/file.html"},
         "json":     {"formType": "object", "dataType": "object", "type": "object", "templateUrl": "app/components/form/fields/json.html"},
@@ -261,7 +268,7 @@ class PicklistMixin:
         "datetime": "Datetime", "date": "Date",
         "select": "Dynamic List", "multiselect": "Multi Select",
         "picklist": "Picklist", "multiselectpicklist": "Multi Picklist",
-        "lookup": "Lookup",
+        "lookup": "Lookup", "emailTemplate": "Email Template",
         "file": "File", "image": "Image",
         "json": "JSON", "object": "JSON",
     }

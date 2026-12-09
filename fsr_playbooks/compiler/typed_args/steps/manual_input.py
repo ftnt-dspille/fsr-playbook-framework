@@ -91,6 +91,9 @@ class InputVariableArgs(StrictArgs):
     options: Any | None = None
     module: Any | None = None
     picklist: Any | None = None
+    # `visible_when` is a condition on another input; the resolver compiles it
+    # to visibilityQuery (see `_build_visibility_query`). Its shape is checked there.
+    visible_when: Any | None = None
     # `type` is the canonical formType/dataType escape hatch the resolver's
     # pass-through uses; friendly authoring rarely sets it, but it is in the
     # resolver's whitelist, so we allow it to avoid a false UNKNOWN_PARAM.

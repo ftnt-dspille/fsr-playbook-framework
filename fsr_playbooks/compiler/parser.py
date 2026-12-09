@@ -849,6 +849,11 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 for hk in ("inputs", "title", "description", "is_approval"):
                     if hk in s_raw:
                         args[hk] = s_raw[hk]
+            # A start step's `inputs:` (the Execute form of a record action) is
+            # reserved sugar like manual_input's, so hoist it too. Without this
+            # the parser drops it and the trigger ships with no input form.
+            if stype == "start" and "inputs" in s_raw:
+                args["inputs"] = s_raw["inputs"]
             if stype == "set_variable":
                 top_vars = s_raw.get("vars")
                 if isinstance(top_vars, dict):
