@@ -247,13 +247,17 @@ def _complete_trigger_input_variables(
         form = iv.setdefault("formType", "text")
         iv.setdefault("label", iv["name"].replace("_", " ").strip().title())
         if form not in _TRIGGER_INPUT_SHAPES:
+            _fnear = difflib.get_close_matches(
+                str(form), sorted(_TRIGGER_INPUT_SHAPES), n=1, cutoff=0.6)
             errors.append(CompileError(
                 code=ErrorCode.BAD_VALUE,
                 severity="warning",
                 message=(f"inputVariables[{i}] ({iv['name']!r}): formType {form!r} is not one "
                          "the Execute dialog is known to draw; the field may not appear"),
                 path=f"{path}[{i}].formType",
-                suggestion="one of: " + ", ".join(_TRIGGER_INPUT_SHAPES),
+                suggestion=(f"did you mean {_fnear[0]!r}? one of: "
+                            if _fnear else "one of: ") + ", ".join(_TRIGGER_INPUT_SHAPES),
+                near=_fnear[0] if _fnear else None,
             ))
         else:
             shape = _TRIGGER_INPUT_SHAPES[form]
@@ -1716,13 +1720,21 @@ class NormalizerMixin:
         for fname, refs, ipath in visibility_refs:
             for ref in refs:
                 if ref not in declared:
+                    _dnear = difflib.get_close_matches(
+                        str(ref),
+                        sorted(d for d in declared if isinstance(d, str)),
+                        n=1, cutoff=0.6)
                     errors.append(CompileError(
                         code=ErrorCode.BAD_VALUE,
                         severity="warning",
                         message=(f"visible_when on {fname!r} reads {ref!r}, which "
                                  "is not an input of this form -- the field "
-                                 "will stay hidden"),
+                                 "will stay hidden"
+                                 + (f" (did you mean {_dnear[0]!r}?)" if _dnear else "")),
                         path=f"{ipath}.visible_when",
+                        suggestion=(f"declared inputs: {', '.join(sorted(str(d) for d in declared if d))}"
+                                    if declared else None),
+                        near=_dnear[0] if _dnear else None,
                     ))
         return out
 
@@ -1788,11 +1800,27 @@ class NormalizerMixin:
                 return None
             ops = [k for k in cond if k != "field"]
             if len(ops) != 1 or ops[0] not in _VISIBLE_WHEN_OPS:
+                # Common synonyms agents reach for, mapped to the canonical op,
+                # before difflib catches the near-misses.
+                _OP_ALIASES = {
+                    "equals": "eq", "equal": "eq", "is": "eq", "==": "eq",
+                    "notequals": "neq", "not_equals": "neq", "ne": "neq", "!=": "neq",
+                    "lessthan": "lt", "greaterthan": "gt",
+                    "lessthanorequal": "lte", "greaterthanorequal": "gte",
+                    "contains": "in", "notin": "nin", "not_in": "nin",
+                    "empty": "isnull", "null": "isnull",
+                }
+                _ocand = _OP_ALIASES.get(str(ops[0]).lower()) if len(ops) == 1 else None
+                _onear = ([_ocand] if _ocand else difflib.get_close_matches(
+                    str(ops[0]), list(_VISIBLE_WHEN_OPS), n=1, cutoff=0.6)
+                    if len(ops) == 1 else [])
                 errors.append(CompileError(
                     code=ErrorCode.BAD_VALUE,
                     message=(f"visible_when condition on {cond['field']!r} needs exactly "
-                             f"one operator key: {', '.join(_VISIBLE_WHEN_OPS)}"),
+                             f"one operator key: {', '.join(_VISIBLE_WHEN_OPS)}"
+                             + (f" (did you mean {_onear[0]!r}?)" if _onear else "")),
                     path=cpath,
+                    near=_onear[0] if _onear else None,
                 ))
                 return None
             op = ops[0]
