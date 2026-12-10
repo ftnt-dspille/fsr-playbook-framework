@@ -15,6 +15,7 @@ from .._yaml_hygiene import sanitize_yaml_text
 from .errors import CompileError, ErrorCode
 from .ir import Annotation, Collection, Playbook, Step
 from .resolver._constants import TRIGGER_TYPES
+from .settings import attach_settings, parse_settings
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -1367,6 +1368,9 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             uuid=pb_uuid,
         ))
 
+    settings = parse_settings(doc.get("settings"), errors)
+    attach_settings(playbooks, settings, errors)
+
     if any(e.severity != "warning" for e in errors):
         return None, errors
 
@@ -1378,5 +1382,6 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
         target_mode=target_mode,
         tags=_parse_pb_tags(doc.get("tags")),
         exported_tags=_parse_exported_tags(doc.get("exported_tags"), errors),
+        settings=settings,
         uuid=doc.get("uuid") if isinstance(doc.get("uuid"), str) else None,
     ), errors

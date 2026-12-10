@@ -745,6 +745,85 @@ def _ensure_workflows_active(coll_entity: dict, args: argparse.Namespace) -> Non
         )
 
 
+def _settings_drift_guard(args: argparse.Namespace, coll_ir, client) -> int | None:
+    """None to proceed; an exit code when the push must stop (refused or
+    re-run after --take-box). See ``settings_sync`` for what counts as drift."""
+    from settings_sync import (  # type: ignore
+        box_config_vars,
+        diff_config_vars,
+        format_drifts,
+        rewrite_yaml_from_box,
+        yaml_config_vars,
+    )
+
+    box = _fetch_live_collection(client, coll_ir.uuid or coll_ir.name) if coll_ir.name else None
+    if not box:
+        return None
+    box_vars = box_config_vars(box)
+    drifts = diff_config_vars(yaml_config_vars(coll_ir), box_vars)
+    if not drifts:
+        return None
+    if getattr(args, "take_box", False):
+        if str(args.input).endswith(".json"):
+            print("--take-box rewrites a YAML file; this input is compiled JSON. "
+                  "Pull the YAML first (fsrpb pull-settings), or use --overwrite-box.",
+                  file=sys.stderr)
+            return 3
+        path = Path(args.input)
+        new_text, n = rewrite_yaml_from_box(path.read_text(), box_vars)
+        path.write_text(new_text)
+        print(f"take-box: {n} value(s) in {path} rewritten from the box", file=sys.stderr)
+        args._settings_synced = True
+        return cmd_push(args)
+    print(
+        "refusing to push: the box's Configuration values differ from the YAML:\n"
+        + format_drifts(drifts)
+        + "\n\nRe-run with --take-box to keep the box values (rewrites the YAML),"
+        " or --overwrite-box to publish the YAML values.",
+        file=sys.stderr,
+    )
+    return 3
+
+
+def cmd_pull_settings(args: argparse.Namespace) -> int:
+    """Write the box's Configuration values back into a settings YAML, keeping its comments."""
+    from settings_sync import (  # type: ignore
+        box_config_vars,
+        diff_config_vars,
+        format_drifts,
+        rewrite_yaml_from_box,
+        yaml_config_vars,
+    )
+
+    from fsr_playbooks.compiler.parser import parse_yaml
+
+    path = Path(args.input)
+    text = path.read_text()
+    coll, errors = parse_yaml(text)
+    if coll is None:
+        _print_errors(errors)
+        print("pull-settings: fix the YAML errors above first", file=sys.stderr)
+        return 1
+    client = _instance_client(args.instance)
+    box = _fetch_live_collection(client, coll.uuid or coll.name)
+    if not box:
+        print(f"pull-settings: no collection {coll.name!r} on instance {args.instance!r}",
+              file=sys.stderr)
+        return 1
+    box_vars = box_config_vars(box)
+    drifts = diff_config_vars(yaml_config_vars(coll), box_vars)
+    new_text, n = rewrite_yaml_from_box(text, box_vars)
+    if n == 0:
+        print("pull-settings: the YAML already matches the box", file=sys.stderr)
+        return 0
+    path.write_text(new_text)
+    if drifts:
+        print(format_drifts(drifts), file=sys.stderr)
+    print(f"pull-settings: {n} value(s) written to {path} from instance {args.instance!r}",
+          file=sys.stderr)
+    return 0
+
+
 def cmd_push(args: argparse.Namespace) -> int:
     """Compile YAML and POST/PUT the unwrapped collection to /api/3/workflow_collections.
 
@@ -843,6 +922,13 @@ def cmd_push(args: argparse.Namespace) -> int:
     _ensure_workflows_active(coll_entity, args)
 
     client = _env.get_client()
+
+    # Drift guard: a box whose Configuration values differ from the YAML would
+    # lose its edits on push. Refuse unless --take-box or --overwrite-box.
+    if not getattr(args, "_settings_synced", False) and not getattr(args, "overwrite_box", False):
+        rc = _settings_drift_guard(args, result.ir, client)
+        if rc is not None:
+            return rc
 
     # Connector installation preflight: verify every connector used by the
     # playbook is installed on the target box. Skips mock-only connectors
@@ -5644,6 +5730,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-o", "--output", default=None)
     sp.set_defaults(func=cmd_pull)
 
+    sp = sub.add_parser("pull-settings",
+                        help="write a live collection's Configuration values back into a settings YAML")
+    sp.add_argument("input", help="the collection's YAML file (rewritten in place)")
+    sp.add_argument("--instance", metavar="NAME", required=True,
+                    help="pyfsr instance holding the collection")
+    sp.set_defaults(func=cmd_pull_settings)
+
     sp = sub.add_parser("pull-collection",
                         help="fetch every playbook in a collection as YAML")
     sp.add_argument("collection", help="collection name or UUID")
@@ -5797,6 +5890,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("push", help="compile + POST to /api/3/import_jobs (upsert)")
     sp.add_argument("input")
+    drift = sp.add_mutually_exclusive_group()
+    drift.add_argument("--take-box", action="store_true",
+                       help="when the box's Configuration values differ from the YAML, "
+                            "rewrite the YAML's values from the box (comments kept) and push")
+    drift.add_argument("--overwrite-box", action="store_true",
+                       help="when the box's Configuration values differ from the YAML, "
+                            "publish the YAML values anyway (box-only vars stay on the box)")
     sp.add_argument("--instance", metavar="NAME", default=None,
                     help="pyfsr instance to push to (instead of FSR_BASE_URL / .env); "
                          "compiles against that box's auto-warmed catalog")
