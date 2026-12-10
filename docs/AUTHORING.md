@@ -16,6 +16,32 @@ summary: 'Guide for writing playbooks in YAML. Covers step types, variables,
 
 # Authoring playbooks in YAML
 
+## The self-service path
+
+You do not need to read this whole file to build a playbook. Work in this order,
+pulling in only what the step in front of you needs:
+
+1. **Find a close pattern first.** `find_recipe(query="…", kind="…")` returns a
+   ranked, two-tier library — curated canonical patterns (one per authoring kind,
+   plus the flagship examples under `examples/`) first, then matching real-world
+   playbooks from the corpus. Fetch one full example and adapt it; don't start from
+   a blank file.
+2. **Discover a step's shape on demand.** `get_step_type("<step>")` and
+   `playbook_yaml_reference` return the fields, option sets and (for the trigger and
+   `manual_input`) the complete input-field catalog — every `kind:`, its data-source
+   key, and the `visible_when:` operators — generated from the compiler itself, so it
+   never drifts. For a module's fields use `describe_module(match=, compact=true)`.
+   No tool returns the whole catalog at once; ask per step.
+3. **Write with the friendly surface.** Declare trigger/`manual_input` form fields
+   with `inputs:` + `kind:` (text sub-types, `select`, `picklist`, `lookup`,
+   `checkbox`, `datetime`, and the rest) and conditional fields with `visible_when:`
+   — see [Manual-trigger inputs](#manual-trigger-inputs) and
+   [`manual_input`](#manual_input).
+4. **Let the compiler correct you.** `fsrpb compile` / `validate` errors name the
+   fix — an unknown `kind:`, `formType` or `visible_when:` operator comes back with
+   the allowed set and the nearest match. Iterate against the error, not against this
+   doc. See [Common errors](#common-errors).
+
 ## Quick orientation
 
 ```
