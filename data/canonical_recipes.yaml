@@ -60,14 +60,15 @@ recipes:
       A connector call (VirusTotal); a Decision branching on a real response
       field (last_analysis_stats.malicious); no hardcoded verdicts.
 
-  - file: soc_enrich_ip.yaml
+  - file: alert_enrichment_fanin.yaml
     kind: enrichment_fanin
     when_to_use: >-
-      Enrich from more than one source and join the results (fan-in) before
-      deciding -- e.g. threat intel plus asset-ownership routing.
+      Enrich one indicator from more than one source and blend (fan-in) the
+      results into a single verdict before deciding.
     demonstrates: >-
-      Two independent connector calls feeding one decision; routing on joined
-      data.
+      Two independent reputation connector calls gathered into one combine
+      step that reads both by name and computes a blended score; placeholder
+      connectors only.
 
   # --- Human-in-the-loop ------------------------------------------------
   - file: manual_input_then_act.yaml
@@ -153,6 +154,26 @@ recipes:
     demonstrates: >-
       IngestBulkFeed with for_each.__bulk=true for high-volume indicator
       creation.
+
+  # --- Flagship composites (WS5 dogfood: full end-to-end workflows) ----
+  - file: phishing_email_triage.yaml
+    kind: phishing_triage
+    when_to_use: >-
+      Triage a reported phishing alert end to end: enrich the URL, branch on
+      the verdict, pause for an analyst disposition, then stamp the alert.
+    demonstrates: >-
+      record_action trigger; connector enrichment; decision on the score; a
+      manual_input with friendly inputs:/kind: and a visible_when conditional
+      field (escalation note shows only on Escalate); update_record.
+
+  - file: ioc_enrichment_containment.yaml
+    kind: containment
+    when_to_use: >-
+      Enrich an alert's IOC and, on a malicious verdict, contain it: push a
+      firewall block, notify the SOC, and record the action.
+    demonstrates: >-
+      The clean "IOC auto-block" shape: enrich -> decision -> containment
+      connector + notification + update_record; placeholder connectors only.
 
   # --- Reference / kitchen sink ----------------------------------------
   - file: all_step_types_validation.yaml

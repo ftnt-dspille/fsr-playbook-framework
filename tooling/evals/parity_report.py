@@ -81,6 +81,9 @@ _COVERAGE_FIXTURES = frozenset({
     "defender_forwarding_triage_collection.yaml",
     "probe_mock_conn.yaml",
     "probe_mock_shape.yaml",
+    # Fan-in flagship: its second source (alienvault-otx) is not in the slim
+    # test DB, so it can't verify offline. Box-validated on an 8.0.1 box.
+    "alert_enrichment_fanin.yaml",
 })
 
 
