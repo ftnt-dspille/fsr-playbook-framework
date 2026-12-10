@@ -32,9 +32,21 @@ def test_missing_required_info_field_is_flagged(tmp_path):
     for f in ("operations.py", "connector.py"):
         (tmp_path / f).write_text((GOLDEN / f).read_text())
     info = json.loads((GOLDEN / "info.json").read_text())
-    info.pop("publisher")
+    info.pop("label")
     (tmp_path / "info.json").write_text(json.dumps(info))
     assert "INFO001" in _errors(tmp_path)
+
+
+def test_missing_publisher_is_a_warning_not_an_error(tmp_path):
+    # Probe-proven: the importer accepts an info.json without 'publisher'.
+    for f in ("operations.py", "connector.py"):
+        (tmp_path / f).write_text((GOLDEN / f).read_text())
+    info = json.loads((GOLDEN / "info.json").read_text())
+    info.pop("publisher")
+    (tmp_path / "info.json").write_text(json.dumps(info))
+    assert "INFO001" not in _errors(tmp_path)
+    warn = {i.code for i in validate_connector(tmp_path) if i.severity == Severity.WARN}
+    assert "INFO016" in warn
 
 
 def test_unknown_keys_warn_with_did_you_mean(tmp_path):

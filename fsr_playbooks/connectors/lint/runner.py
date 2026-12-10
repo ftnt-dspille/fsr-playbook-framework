@@ -89,7 +89,12 @@ def load_connector(root: Path) -> tuple[ConnectorCtx | None, list[Issue]]:
     ops_tree, ops_src = _parse(ops_path)
     conn_tree, conn_src = _parse(conn_path)
     if not ops_path.exists():
-        issues.append(Issue("PKG003", Severity.ERROR, "operations.py not found", file=str(root)))
+        # operations.py is a convention, not an importer requirement: a connector whose
+        # execute() routes through connector.py (or the modules it imports) installs and
+        # runs without it. If the dispatch really is absent, OP001 reports that, so PKG003
+        # is only needed when there is no connector.py either (PKG004 covers that case too).
+        if not conn_path.exists():
+            issues.append(Issue("PKG003", Severity.ERROR, "operations.py not found", file=str(root)))
     if not conn_path.exists():
         issues.append(Issue("PKG004", Severity.ERROR, "connector.py not found", file=str(root)))
     if ops_path.exists() and ops_tree is None:
@@ -211,7 +216,8 @@ class Dispatch:
     lineno: int | None
     found: bool               # a dispatch mechanism was located at all
     indirect: bool            # registration we cannot fully resolve statically
-    location: str             # "operations" | "connector" | "none"
+    location: str             # "operations" | "connector" | "execute" | "none"
+    path: Path | None = None  # file holding the dict when it is not operations.py / connector.py
 
 
 def _dict_entries(d: ast.Dict) -> tuple[dict[str, str], bool]:
@@ -348,4 +354,134 @@ def resolve_dispatch(ctx: ConnectorCtx) -> Dispatch:
         lineno = ln
         location = loc
         break
+    if location == "none":
+        routed = _resolve_execute_route(ctx)
+        if routed is not None:
+            return routed
     return Dispatch(mapping, lineno, bool(mapping) or location != "none", indirect, location)
+
+
+# --------------------------------------------------------------------------
+# execute()-driven routing. Many connectors keep the operation table in a module
+# that connector.py imports, not in connector.py itself:
+#
+#     from .operation import check_health, fortigate_operations
+#     class FortiGate(Connector):
+#         def execute(self, config, operation, params, **kwargs):
+#             action = fortigate_operations.get(operation)
+#
+# Nothing in connector.py is a dispatch dict, but execute() reaches a handler table.
+# Follow the lookup into the imported module. A lookup or forwarding call that cannot be
+# resolved statically is indirect (degrade, do not report OP001). OP001 is left to fire
+# only when execute() never routes the operation anywhere.
+
+_NON_ROUTING_CALLEES = frozenset({"print", "str", "repr", "len", "isinstance", "bool", "type"})
+_LOG_ATTRS = frozenset({"format", "debug", "info", "warning", "error", "exception", "critical", "log", "join"})
+
+
+def _is_name(node: ast.AST, name: str) -> bool:
+    return isinstance(node, ast.Name) and node.id == name
+
+
+def _sibling_module_path(root: Path, module: str | None, level: int) -> Path | None:
+    """Map `from .mod import x` (level 1) to root/mod.py or root/mod/__init__.py. Absolute
+    imports (level 0) reach the platform, not a sibling file, so they are not followed."""
+    if level < 1:
+        return None
+    base = root
+    for _ in range(level - 1):
+        base = base.parent
+    parts = module.split(".") if module else []
+    if not parts:
+        return None
+    target = base.joinpath(*parts)
+    for cand in (target.with_suffix(".py"), target / "__init__.py"):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _execute_method(tree: ast.Module) -> ast.FunctionDef | None:
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "execute":
+                    return item  # type: ignore[return-value]
+    return None
+
+
+def _top_level_import_source(tree: ast.Module, name: str) -> tuple[str | None, int, str] | None:
+    """(module, level, original_name) for a top-level `from X import name [as alias]`."""
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if (alias.asname or alias.name) == name:
+                    return node.module, node.level, alias.name
+    return None
+
+
+def _resolve_execute_route(ctx: ConnectorCtx) -> Dispatch | None:
+    tree = ctx.connector_tree
+    if tree is None:
+        return None
+    execute = _execute_method(tree)
+    if execute is None:
+        return None
+    params = [a.arg for a in execute.args.args]
+    if len(params) < 3:
+        return None
+    op_arg = params[2]  # def execute(self, config, operation, params, ...)
+
+    lookups: list[str] = []      # X in `X.get(operation)` / `X[operation]`
+    forwarded: list[str] = []    # Y in `Y(..., operation, ...)`
+    forwarded_method = False     # `self.m(..., operation, ...)` / `obj.m(...)`
+    for node in ast.walk(execute):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr == "get" and isinstance(node.func.value, ast.Name) \
+                and node.args and _is_name(node.args[0], op_arg):
+            lookups.append(node.func.value.id)
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) \
+                and _is_name(node.slice, op_arg):
+            lookups.append(node.value.id)
+        elif isinstance(node, ast.Call) and any(_is_name(a, op_arg) for a in node.args):
+            func = node.func
+            if isinstance(func, ast.Name):
+                if func.id not in _NON_ROUTING_CALLEES:
+                    forwarded.append(func.id)
+            elif isinstance(func, ast.Attribute):
+                logish = func.attr in _LOG_ATTRS or (
+                    isinstance(func.value, ast.Name) and func.value.id in {"logger", "log", "LOGGER"})
+                if not logish:
+                    forwarded_method = True  # logging / message formatting is not routing
+
+    # Only names that are actually bound here can route: an unbound `ops.get(operation)` reaches
+    # nothing, which is exactly what OP001 should report. A star import may bind anything.
+    bound = module_bound_names(tree)
+    star = _has_star_import(tree)
+    routed = [n for n in dict.fromkeys(lookups + forwarded) if n in bound or star]
+    if not routed and not forwarded_method:
+        return None
+
+    for name in dict.fromkeys(lookups):
+        src = _top_level_import_source(tree, name)
+        if src is None:
+            continue  # defined in connector.py: _pick_dispatch_dict covers literal tables there
+        module, level, orig = src
+        path = _sibling_module_path(ctx.root, module, level)
+        if path is None:
+            continue  # absolute import from the platform: cannot see its table
+        try:
+            sib_tree = ast.parse(_read_text(path))
+        except (OSError, SyntaxError):
+            continue
+        for node in sib_tree.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Dict) \
+                    and orig in _target_names(node):
+                entries, unresolved = _dict_entries(node.value)
+                inc, upd = _augment_incremental(sib_tree, orig)
+                entries.update(inc)
+                indirect = unresolved or upd or _has_star_import(sib_tree)
+                return Dispatch(entries, node.lineno, True, indirect, "execute", path=path)
+    # A lookup target or forwarded callable exists but its table is not a literal in a
+    # sibling module (a function call, a getattr, a star import, a method): cannot resolve.
+    return Dispatch({}, None, True, True, "execute")

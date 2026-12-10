@@ -42,12 +42,24 @@ def _is_generic_dispatch(ctx: ConnectorCtx) -> bool:
 
 # --------------------------- INFO.json -------------------------------------
 
-REQUIRED_INFO_FIELDS = ("name", "label", "version", "publisher")
+# Fields the importer refuses without (probe-proven on 8.0.1, see CONNECTOR_PACKAGING.md).
+# 'publisher' is NOT in this set: dropping it installs cleanly, so it is a WARN (INFO016).
+REQUIRED_INFO_FIELDS = ("name", "label", "version")
 
 def check_info_required_fields(ctx: ConnectorCtx) -> Iterable[Issue]:
     for f in REQUIRED_INFO_FIELDS:
         if not ctx.info.get(f):
             yield Issue("INFO001", Severity.ERROR, f"info.json missing required field {f!r}", file=str(ctx.info_path))
+    if not ctx.info.get("publisher"):
+        yield Issue("INFO016", Severity.WARN,
+                    "info.json has no 'publisher' -- the importer accepts it without one, but the catalog "
+                    "and the connector's About panel show it", file=str(ctx.info_path))
+
+
+# Parameter types that are presentation-only in FortiSOAR's configuration/action forms: they
+# render a section header and carry no value, so an entry without a 'name' is correct for them.
+# Only 'label' is exempt; a nameless input type is still a broken input (INFO010).
+UI_ONLY_PARAM_TYPES = frozenset({"label"})
 
 
 def check_info_operations_shape(ctx: ConnectorCtx) -> Iterable[Issue]:
@@ -80,7 +92,7 @@ def check_info_operations_shape(ctx: ConnectorCtx) -> Iterable[Issue]:
             if not isinstance(p, dict):
                 yield Issue("INFO009", Severity.ERROR, f"op {name!r} parameters[{j}] is not an object", file=str(ctx.info_path))
                 continue
-            if not p.get("name"):
+            if not p.get("name") and p.get("type") not in UI_ONLY_PARAM_TYPES:
                 yield Issue("INFO010", Severity.ERROR, f"op {name!r} parameters[{j}] missing 'name'", file=str(ctx.info_path))
             if not p.get("type"):
                 yield Issue("INFO011", Severity.WARN, f"op {name!r} parameter {p.get('name')!r} missing 'type'", file=str(ctx.info_path))
@@ -101,6 +113,11 @@ def check_dispatch_dict_present(ctx: ConnectorCtx) -> Iterable[Issue]:
                     file=str(ctx.operations_py or ctx.connector_py or ctx.root))
 
 
+# Dispatch keys that are the connector's health hook, not an info.json operation: FortiSOAR calls
+# check_health(config) from the connector's health button, so a table often carries it alongside ops.
+_RESERVED_DISPATCH_KEYS = frozenset({"check_health"})
+
+
 def check_dispatch_covers_info(ctx: ConnectorCtx) -> Iterable[Issue]:
     if ctx.operations_tree is None and ctx.connector_tree is None:
         return
@@ -112,7 +129,7 @@ def check_dispatch_covers_info(ctx: ConnectorCtx) -> Iterable[Issue]:
         # imports) can't be resolved statically -- degrade rather than falsely
         # reporting every op as unimplemented.
         return
-    where = str(ctx.operations_py if disp.location == "operations" else ctx.connector_py)
+    where = str(disp.path or (ctx.operations_py if disp.location == "operations" else ctx.connector_py))
     declared = {op.get("operation") for op in (ctx.info.get("operations") or [])
                 if isinstance(op, dict) and op.get("operation")}
     dispatched = set(disp.mapping.keys())
@@ -121,7 +138,7 @@ def check_dispatch_covers_info(ctx: ConnectorCtx) -> Iterable[Issue]:
                     f"info.json declares op {missing!r} but it is not in the dispatch",
                     file=where, line=disp.lineno,
                     context={"declared_in_info": True, "in_dispatch": False})
-    for extra in sorted(dispatched - declared):
+    for extra in sorted(dispatched - declared - _RESERVED_DISPATCH_KEYS):
         yield Issue("OP003", Severity.WARN,
                     f"dispatch has op {extra!r} not declared in info.json",
                     file=where, line=disp.lineno,
@@ -157,8 +174,15 @@ def check_handler_signature(ctx: ConnectorCtx) -> Iterable[Issue]:
         fn = funcs.get(func_name)
         if fn is None:
             continue  # OP004 already fired
-        args = fn.args.args
-        if len(args) < 2:
+        # A *args parameter can absorb the missing positional, so it counts as one.
+        positional = len(fn.args.args) + (1 if fn.args.vararg else 0)
+        if op_name == "check_health":
+            # FortiSOAR calls the health handler as check_health(config); it never passes params.
+            if positional < 1:
+                yield Issue("OP005", Severity.ERROR,
+                            f"health handler {func_name!r} for op {op_name!r} should accept at least (config)",
+                            file=str(ctx.operations_py), line=fn.lineno)
+        elif positional < 2:
             yield Issue("OP005", Severity.ERROR,
                         f"handler {func_name!r} for op {op_name!r} should accept at least (config, params)",
                         file=str(ctx.operations_py), line=fn.lineno)
@@ -232,6 +256,45 @@ def _collect_params_keys(
     return keys
 
 
+_BUILTIN_NON_ESCAPING = frozenset({"isinstance", "len", "print", "str", "repr", "bool", "type", "hasattr", "callable"})
+_LOGGER_RECEIVERS = frozenset({"logger", "log", "LOGGER", "_logger"})
+_LOG_OR_FORMAT_ATTRS = frozenset({"format", "debug", "info", "warning", "error", "exception", "critical", "log", "join"})
+
+
+def _is_non_escaping_call(func: ast.AST) -> bool:
+    if isinstance(func, ast.Name):
+        return func.id in _BUILTIN_NON_ESCAPING
+    if isinstance(func, ast.Attribute):
+        if func.attr in _LOG_OR_FORMAT_ATTRS:
+            return True
+        return isinstance(func.value, ast.Name) and func.value.id in _LOGGER_RECEIVERS
+    return False
+
+
+def _params_escapes(fn: ast.FunctionDef, params_arg: str) -> bool:
+    """True when the params dict leaves the handler whole, so every key counts as read.
+
+    Escapes: a `**params` expansion (call keyword or dict display), or the dict passed as an
+    argument (positional or keyword) to any call -- Model(**params), Model.model_validate(params),
+    a helper such as `_parse(Model, params)` or `_device_id(params)` that reads keys by name
+    through a variable. Logging, str.format, join and isinstance/len/... do not count.
+    The trade-off is deliberate: a required key that is never read but whose dict is passed
+    whole to a helper is no longer reported.
+    """
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Dict):
+            if any(k is None and _receiver_is_params(v, params_arg) for k, v in zip(node.keys, node.values)):
+                return True
+            continue
+        if not isinstance(node, ast.Call) or _is_non_escaping_call(node.func):
+            continue
+        if any(_receiver_is_params(a, params_arg) for a in node.args):
+            return True
+        if any(_receiver_is_params(kw.value, params_arg) for kw in node.keywords):  # also covers **params
+            return True
+    return False
+
+
 def check_required_params_referenced(ctx: ConnectorCtx) -> Iterable[Issue]:
     """Every required parameter declared in info.json should be read from the params dict somewhere in its handler."""
     if ctx.operations_tree is None:
@@ -258,6 +321,8 @@ def check_required_params_referenced(ctx: ConnectorCtx) -> Iterable[Issue]:
         ]
         if not required:
             continue
+        if _params_escapes(fn, params_arg):
+            continue  # the whole dict goes into a model/validator/helper: every key is read there
         used = _collect_params_keys(fn, params_arg, funcs, depth=2)
         # Heuristic: if the handler passes the required param's NAME as a string literal
         # to a module-local helper, assume the helper looks it up dynamically.
