@@ -26,9 +26,11 @@ def test_canonical_manifest_one_per_kind_and_compiles() -> None:
     """Every manifest entry resolves to a file, is unique per kind, compiles."""
     from scripts.harvest_canonical import build_rows
 
-    db = REPO / "data" / "fsr_reference.db"
-    if not db.exists():
-        pytest.skip("dev reference DB missing")
+    # Compile against the PACKAGED db -- the artifact that actually ships and is
+    # committed, so CI is deterministic. The dev db (data/fsr_reference.db) is
+    # gitignored and absent in CI; sqlite's connect-creates-empty-file trap let the
+    # old exists()-skip guard pass against an empty DB -> "no such table: picklists".
+    db = REPO / "fsr_playbooks" / "_data" / "fsr_reference.db"
     rows, problems = build_rows(db)
     assert not problems, f"canonical harvest problems: {problems}"
     assert len(rows) >= 10, "expected a canonical entry for most authoring kinds"
