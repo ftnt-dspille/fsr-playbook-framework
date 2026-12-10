@@ -1,0 +1,98 @@
+# Flagship: IOC enrichment -> containment (record-action on alerts).
+#
+# Reads the offending IP off an alert, enriches its reputation, and on a
+# malicious verdict contains it: push a firewall block, notify the SOC,
+# and stamp the alert. A clean verdict just records "no action".
+#
+# This is the "IOC auto-block" exemplar in clean, placeholder-only form:
+# swap `virustotal` / `fortigate-firewall` / `smtp` for your own
+# enrichment, containment and notification connectors.
+
+collection: FSRPB Flagship Containment
+description: Enrich an alert IP, and block + notify on a malicious verdict.
+visible: true
+
+playbooks:
+  - name: IOC Enrichment and Containment
+    description: Enrich the alert IP, branch on verdict, contain + notify when malicious.
+    is_active: true
+    steps:
+      - name: Contain IOC               # Execute-menu action on an alert
+        type: start
+        next: Read IP
+        module: alerts
+        button_label: "Contain IOC"
+        requires_record: true
+        run_mode: per_record
+
+      - name: Read IP
+        type: set_variable
+        next: Enrich IP
+        vars:
+          ioc_ip: "{{ vars.input.records[0].sourceIp | default('') }}"
+
+      - name: Enrich IP
+        type: connector
+        next: Score verdict
+        connector: virustotal
+        operation: query_ip
+        config: ""
+        params:
+          ip: "{{ vars.ioc_ip }}"
+
+      - name: Score verdict
+        type: set_variable
+        next: Branch on verdict
+        vars:
+          malicious_count: "{{ vars.steps.Enrich_IP.data.attributes.last_analysis_stats.malicious | default(0) }}"
+
+      - name: Branch on verdict
+        type: decision
+        conditions:
+          - display: malicious
+            when: "{{ (vars.malicious_count | int) > 0 }}"
+            next: Block on firewall
+          - display: clean
+            when: "{{ (vars.malicious_count | int) == 0 }}"
+            next: Record no action
+
+      - name: Block on firewall
+        # fortigate-firewall.block_ip is param-set driven: pick a `method`
+        # and supply only that set's params. "Quarantine Based" takes a list
+        # of addresses (+ an optional duration).
+        type: connector
+        next: Notify SOC
+        connector: fortigate-firewall
+        operation: block_ip
+        config: ""
+        params:
+          method: "Quarantine Based"
+          ip_addresses: "{{ vars.ioc_ip }}"
+
+      - name: Notify SOC
+        type: connector
+        next: Stamp contained
+        connector: smtp
+        operation: send_email
+        config: ""
+        params:
+          to: ["soc@example.com"]
+          subject: "IOC contained: {{ vars.ioc_ip }}"
+          body: "IP {{ vars.ioc_ip }} scored {{ vars.malicious_count }} malicious on reputation and was blocked at the perimeter."
+
+      - name: Stamp contained
+        type: update_record
+        record: "{{ vars.input.records[0]['@id'] }}"
+        module: alerts
+        fields:
+          status: "Investigating"
+          description: "IOC {{ vars.ioc_ip }} blocked (VT malicious={{ vars.malicious_count }}); SOC notified."
+        operation: Replace
+
+      - name: Record no action
+        type: update_record
+        record: "{{ vars.input.records[0]['@id'] }}"
+        module: alerts
+        fields:
+          description: "IOC {{ vars.ioc_ip }} clean on reputation; no containment required."
+        operation: Replace
