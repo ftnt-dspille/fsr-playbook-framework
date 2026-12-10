@@ -26,9 +26,11 @@ def test_flagship_files_exist_and_compile() -> None:
     """Each flagship YAML is present and compiles through the harvester."""
     from scripts.harvest_canonical import build_rows
 
-    db = REPO / "data" / "fsr_reference.db"
-    if not db.exists():
-        pytest.skip("dev reference DB missing")
+    # Compile against the PACKAGED db -- the artifact that actually ships and is
+    # committed, so CI is deterministic. The dev db (data/fsr_reference.db) is
+    # gitignored and absent in CI; sqlite's connect-creates-empty-file trap let the
+    # old exists()-skip guard pass against an empty DB -> "no such table: picklists".
+    db = REPO / "fsr_playbooks" / "_data" / "fsr_reference.db"
     for fname in FLAGSHIP.values():
         assert (REPO / "examples" / fname).exists(), f"missing example {fname}"
     rows, problems = build_rows(db)

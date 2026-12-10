@@ -1879,11 +1879,12 @@ def _build_input_fields_reference() -> str:
     def _receives(spec: dict) -> str:
         if spec.get("dataType") == "datetime":
             return "epoch int"
+        t = str(spec.get("type"))
         return {
             "string": "string", "integer": "integer", "number": "number",
             "boolean": "boolean", "object": "object", "array": "list",
             "picklists": "picklist value(s)", "lookup": "record",
-        }.get(spec.get("type"), str(spec.get("type")))
+        }.get(t, t)
 
     lines = [
         # Enum sentence first -- the sync test anchors on `kind is one of: ...`.
