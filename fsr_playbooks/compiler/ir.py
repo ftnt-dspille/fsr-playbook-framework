@@ -166,11 +166,34 @@ class Playbook:
 
 
 @dataclass
+class Setting:
+    """One operator-facing setting of a collection (the `settings:` block).
+
+    A setting is a variable of one or more ``Configuration`` steps (a
+    ``set_variable`` step named ``Configuration``). The schema is carried on
+    the box in each such step as the ``_settings_schema`` var; see
+    ``compiler/settings.py`` for the wire shape.
+    """
+    name: str
+    kind: str                         # text | textarea | integer | select | ipv4 | email_list | boolean | duration
+    label: str = ""                   # display label; defaults to name
+    tooltip: str | None = None
+    min: int | None = None            # integer / duration amount
+    max: int | None = None
+    options: list[str] | None = None  # select only
+    unit: str | None = None           # duration only: seconds | minutes | hours | days
+    visible_when: dict[str, Any] | None = None  # {setting: <name>, equals: <value>}
+    order: int = 0                    # position in the collection's settings: list
+
+
+@dataclass
 class Collection:
     name: str
     description: str = ""
     visible: bool = True
     playbooks: list[Playbook] = field(default_factory=list)
+    # Collection-level operator settings (`settings:` block). Empty = none.
+    settings: list[Setting] = field(default_factory=list)
     # Push mode -- toggled by which top-level YAML key was used:
     #   "wrap"        -- YAML used `collection: <name>`. The push replaces
     #                   the whole collection (cascade-removes foreigns

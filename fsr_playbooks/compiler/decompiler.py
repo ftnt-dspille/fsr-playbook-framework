@@ -19,6 +19,12 @@ from typing import Any
 
 from .ir import PRIORITY_LIST_NAME, Annotation, Collection, Playbook, Step
 from .resolver import SHORT_TYPE_TO_FSR
+from .settings import (
+    SCHEMA_VAR,
+    is_configuration_step,
+    setting_to_yaml,
+    settings_from_carriers,
+)
 from .wire import as_record_list
 
 _FSR_TO_SHORT = {v: k for k, v in SHORT_TYPE_TO_FSR.items()}
@@ -268,6 +274,7 @@ def decompile_to_yaml(fsr_json: dict[str, Any], db_path: Path, *, layout: bool =
         "visible": ir.visible,
         "tags": list(ir.tags) or None,
         "exported_tags": list(ir.exported_tags) if ir.exported_tags is not None else None,
+        "settings": [setting_to_yaml(s) for s in ir.settings] or None,
         "playbooks": playbooks,
     }
 
@@ -1312,6 +1319,17 @@ def decompile(fsr_json: dict[str, Any], db_path: Path) -> Collection:
     if isinstance(raw_exported, str):
         raw_exported = [raw_exported]
 
+    # Collection settings: the schema rides on each Configuration step as the
+    # `_settings_schema` var. Pull it off the steps (it is not a plain var) and
+    # rebuild the collection's `settings:` block from it.
+    carriers: list[Any] = []
+    for pb in playbooks:
+        for st in pb.steps:
+            if is_configuration_step(st) and isinstance(st.arguments, dict):
+                if SCHEMA_VAR in st.arguments:
+                    carriers.append(st.arguments.pop(SCHEMA_VAR))
+    settings = settings_from_carriers(carriers)
+
     return Collection(
         name=coll.get("name", "") or "",
         description=coll.get("description", "") or "",
@@ -1320,6 +1338,7 @@ def decompile(fsr_json: dict[str, Any], db_path: Path) -> Collection:
         tags=[str(t) for t in raw_coll_tags if str(t).strip()],
         exported_tags=([str(t) for t in raw_exported if str(t).strip()]
                        if raw_exported else None),
+        settings=settings,
         # Round-trip: preserve original collection UUID.
         uuid=coll.get("uuid") or None,
     )
