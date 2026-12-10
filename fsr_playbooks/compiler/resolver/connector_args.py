@@ -874,6 +874,11 @@ class ConnectorArgsMixin:
             "pass_parent_env", "pass_input_record", "step_variables",
             "for_each", "when", "mock_result", "do_until",
             "child_args",
+            # Step-level, like every other step: FortiSOAR reads it beside
+            # workflowReference (56 reference steps in Fortinet's own packs do
+            # this; none nest it). Left out, it was swept into the child's
+            # arguments and the step never ignored errors.
+            "ignore_errors",
         }
         # When workflowReference (IRI) is used, `target` is NOT a local
         # playbook-name reference -- it's a child-playbook input parameter
