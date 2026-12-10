@@ -74,6 +74,11 @@ tests: ## fast pytest (excludes live + slow); incl. the offline golden-trace pin
 playbook-tests: ## fsr_playbooks offline suite (the shipped package: harness readers, compiler, llm) -- also run by `make verify`
 	$(VENV_PY) -m pytest fsr_playbooks/tests/ -q -p no:randomly
 
+library: ## WS4: refresh the canonical (Tier-A, ships) recipes + rebuild the local corpus index (Tier-B, gitignored)
+	$(VENV_PY) -m scripts.harvest_canonical
+	@test -d data/solution_packs && $(VENV_PY) -m tooling.index_corpus --stats \
+	  || echo "note: data/solution_packs absent -- run 'python -m tooling.harvest_solution_packs --from-repo' to build the Tier-B corpus"
+
 # Order-dependence gate (PLAN_testing_that_can_fail 0.3). A suite whose tests
 # leak state into one another can go green for reasons unrelated to the code --
 # the same "passes for the wrong reason" family as everything else in that plan,

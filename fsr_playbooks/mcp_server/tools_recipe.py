@@ -24,6 +24,81 @@ from ._shared import (
 DB_PATH = _shared.DB_PATH
 
 
+def _corpus_index_path() -> Path:
+    """Local-only Tier-B corpus catalog (WS4), a sibling of the reference DB.
+
+    Built by ``python -m tooling.index_corpus``; gitignored, never shipped. On
+    a wheel install there is no ``data/`` corpus, so this simply will not exist
+    and ``find_recipe`` serves Tier-A (canonical) results only.
+    """
+    return Path(_shared.DB_PATH).parent / "corpus_index.db"
+
+
+def _search_corpus(query: str, kind: str | None, limit: int) -> list[dict]:
+    """Rank Tier-B real-corpus playbooks by token overlap. Metadata only.
+
+    Returns light rows (name, summary, file_path, pack, kind, trigger) -- never
+    YAML. The agent fetches ONE full playbook from ``file_path`` on demand.
+    """
+    path = _corpus_index_path()
+    if not path.exists():
+        return []
+    from .tools_corpus import _tokens as _corpus_tokens
+    toks = _corpus_tokens(query)
+    kind_norm = kind.replace("-", "_") if kind else None
+
+    try:
+        conn = sqlite3.connect(str(path))
+        conn.row_factory = sqlite3.Row
+    except sqlite3.Error:
+        return []
+    try:
+        where = ["1=1"]
+        args: list[Any] = []
+        if kind_norm:
+            where.append("(primary_kind = ? OR trigger_kind = ?)")
+            args.extend([kind_norm, kind_norm])
+
+        if toks:
+            hit = ("(CASE WHEN name LIKE '%'||?||'%' "
+                   "OR one_line_summary LIKE '%'||?||'%' "
+                   "OR connectors_csv LIKE '%'||?||'%' "
+                   "OR primary_kind LIKE '%'||?||'%' "
+                   "OR tag LIKE '%'||?||'%' THEN 1 ELSE 0 END)")
+            score = " + ".join([hit] * len(toks))
+            params: list[Any] = []
+            for t in toks:
+                params.extend([t] * 5)
+            sql = (f"SELECT name, one_line_summary, file_path, canonical_pack, "
+                   f"copies_csv, primary_kind, trigger_kind, connectors_csv, "
+                   f"step_count, is_active, flags, ({score}) AS mt "
+                   f"FROM corpus_playbooks WHERE {' AND '.join(where)} "
+                   f"AND ({score}) >= 1 "
+                   # active + smaller first: the cleanest teaching copy
+                   f"ORDER BY mt DESC, is_active DESC, step_count ASC, name LIMIT ?")
+            rows = conn.execute(sql, tuple(params + args + params + [int(limit)])).fetchall()
+        elif kind_norm:
+            sql = (f"SELECT name, one_line_summary, file_path, canonical_pack, "
+                   f"copies_csv, primary_kind, trigger_kind, connectors_csv, "
+                   f"step_count, is_active, flags "
+                   f"FROM corpus_playbooks WHERE {' AND '.join(where)} "
+                   f"ORDER BY is_active DESC, step_count ASC, name LIMIT ?")
+            rows = conn.execute(sql, tuple(args + [int(limit)])).fetchall()
+        else:
+            return []
+    finally:
+        conn.close()
+
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r)
+        d.pop("mt", None)
+        d["tier"] = "corpus"
+        d["match"] = "tokens"
+        out.append(d)
+    return out
+
+
 # --- failed-run provider hook ---------------------------------------------
 # Finding a recent FAILED run needs a live client the host provides: the
 # finder (`tools_triage.list_recent_failed_runs`) reaches the box through
@@ -238,17 +313,24 @@ def find_recipe(query: str = "", kind: str | None = None,
                 limit: int = 3) -> dict[str, Any]:
     """Look up example playbooks and step patterns by intent.
 
-    Searches the example corpus (built by harvest_examples.py) by token
-    overlap over name, description, step types, and connectors. Ranked by
-    how many distinct tokens of `query` match, so "block ip fortigate" will
-    surface FortiGate blocking examples above unrelated ones.
+    The progressive front door to the playbook library. Two tiers come back:
 
-    Returns recipes previously stored via `generate_recipe(persist=True)`
-    or the CLI's `--persist`, plus harvested examples (kind='example').
-    `query` is natural language like "block an IP" or "send email".
-    `kind` filters to `threat_feed` / `data_ingest` / `example` / `step` etc.
-    Returns the YAML template (capped at ~6KB) so the agent can paste it
-    into the editor verbatim.
+    - ``recipes`` (Tier A): curated, box-free patterns that ship with the
+      toolkit -- the vetted one-per-kind ``canonical`` set plus harvested
+      ``example``/``step`` rows. Each carries its full YAML template (capped),
+      ready to paste. Canonical rows always rank first.
+    - ``corpus`` (Tier B): matches from the real solution-pack corpus, when the
+      local ``corpus_index.db`` is present (it never ships). Metadata only --
+      name, one-line summary, kind, trigger, connectors and a ``file_path``.
+      Fetch ONE playbook's YAML from that path on demand; the corpus is never
+      dumped wholesale.
+
+    Ranking is by how many distinct tokens of `query` match, so
+    "block ip fortigate" surfaces FortiGate blocking examples above unrelated
+    ones. `query` is natural language like "block an IP" or "send email".
+    `kind` is an authoring-pattern filter (e.g. `enrichment`, `containment`,
+    `manual_input`), and still accepts `threat_feed` / `data_ingest` /
+    `example` / `step`.
     """
     # Import token ranking function
 
@@ -297,11 +379,26 @@ def find_recipe(query: str = "", kind: str | None = None,
             from .tools_corpus import _tokens as _corpus_tokens
             return _corpus_tokens(q)
 
-        if query or not kind:
+        # Tier-A ranking over the shipped recipes table: 'canonical' (the vetted
+        # one-per-kind teaching set) plus harvested 'example'/'step' rows.
+        # `kind` acts as an authoring-pattern filter: besides the literal
+        # recipes.kind it also matches a canonical row named 'canonical:<kind>'.
+        kind_norm = kind.replace("-", "_") if kind else None
+        legacy_kinds = {"threat_feed", "data_ingest"}
+        run_rank = bool(query) or (kind_norm not in legacy_kinds)
+        ranked_rows = []
+        if run_rank:
             toks = _tokens(query)
-            if toks and (kind == "example" or not kind):
-                # Build ranking query for example corpus
-                # Reuse the pattern from _token_fallback: CASE WHEN on name+when_to_use
+            kind_filter_sql = ""
+            kind_args: list[Any] = []
+            if kind_norm and kind_norm not in ("example", "step", "canonical"):
+                kind_filter_sql = " AND (kind = ? OR name = ?)"
+                kind_args = [kind_norm, f"canonical:{kind_norm}"]
+
+            # canonical always ranks ahead of harvested examples
+            canon_first = "CASE WHEN kind='canonical' THEN 1 ELSE 0 END"
+
+            if toks:
                 hit = ("(CASE WHEN name LIKE '%'||?||'%' ESCAPE '\\' "
                        "OR when_to_use LIKE '%'||?||'%' ESCAPE '\\' "
                        "THEN 1 ELSE 0 END)")
@@ -309,30 +406,36 @@ def find_recipe(query: str = "", kind: str | None = None,
                 params: list[Any] = []
                 for t in toks:
                     params.extend([t] * 2)  # name + when_to_use per token
-
                 min_matches = 1 if len(toks) < 3 else 2
-
                 sql = (f"""SELECT name, kind, when_to_use, yaml_template,
-                                  source_playbook,
-                                  ({score}) AS matched_tokens
+                                  source_playbook, ({score}) AS matched_tokens
                            FROM recipes
-                           WHERE kind IN ('example', 'step')
+                           WHERE kind IN ('example', 'step', 'canonical')
+                             {kind_filter_sql}
                              AND ({score}) >= {min_matches}
-                           ORDER BY matched_tokens DESC, name
+                           ORDER BY {canon_first} DESC, matched_tokens DESC, name
                            LIMIT ?""")
-                # The score appears twice in the SQL, so params also needs to appear twice
-                ranked_rows = _rows(conn, sql, tuple(params + params + [int(limit)]))
-
-                # Mark which rows came from which ranking
-                for r in ranked_rows:
-                    r.pop("matched_tokens", None)
-                    r["match"] = "tokens"
+                ranked_rows = _rows(
+                    conn, sql,
+                    tuple(params + kind_args + params + [int(limit)]))
             else:
-                ranked_rows = []
-        else:
-            ranked_rows = []
+                # No query text (e.g. find_recipe(kind='enrichment')): still
+                # return the canonical/example rows for that kind.
+                sql = (f"""SELECT name, kind, when_to_use, yaml_template,
+                                  source_playbook
+                           FROM recipes
+                           WHERE kind IN ('example', 'step', 'canonical')
+                             {kind_filter_sql}
+                           ORDER BY {canon_first} DESC, name
+                           LIMIT ?""")
+                ranked_rows = _rows(conn, sql, tuple(kind_args + [int(limit)]))
 
-        # Merge results: exact first, then ranked
+            for r in ranked_rows:
+                r.pop("matched_tokens", None)
+                r["match"] = "tokens"
+                r["tier"] = "canonical" if r.get("kind") == "canonical" else "example"
+
+        # Merge Tier-A results: exact first, then ranked
         all_rows = exact_rows + ranked_rows
         # Deduplicate by name
         seen: dict[str, dict] = {}
@@ -342,10 +445,18 @@ def find_recipe(query: str = "", kind: str | None = None,
 
         final_rows = list(seen.values())[: int(limit)]
 
+    # Tier-B: append real-corpus matches (local only) to fill the response,
+    # always behind the curated Tier-A rows. Metadata only; YAML on demand.
+    corpus_rows: list[dict] = []
+    room = int(limit) - len(final_rows)
+    if room > 0:
+        corpus_rows = _search_corpus(query, kind, room)
+
     return {
         "ok": True,
-        "count": len(final_rows),
+        "count": len(final_rows) + len(corpus_rows),
         "recipes": final_rows,
+        "corpus": corpus_rows,
     }
 
 
