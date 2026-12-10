@@ -753,6 +753,7 @@ def _settings_drift_guard(args: argparse.Namespace, coll_ir, client) -> int | No
         diff_config_vars,
         format_drifts,
         rewrite_yaml_from_box,
+        setting_kinds,
         yaml_config_vars,
     )
 
@@ -760,7 +761,8 @@ def _settings_drift_guard(args: argparse.Namespace, coll_ir, client) -> int | No
     if not box:
         return None
     box_vars = box_config_vars(box)
-    drifts = diff_config_vars(yaml_config_vars(coll_ir), box_vars)
+    kinds = setting_kinds(coll_ir)
+    drifts = diff_config_vars(yaml_config_vars(coll_ir), box_vars, kinds)
     if not drifts:
         return None
     if getattr(args, "take_box", False):
@@ -770,7 +772,7 @@ def _settings_drift_guard(args: argparse.Namespace, coll_ir, client) -> int | No
                   file=sys.stderr)
             return 3
         path = Path(args.input)
-        new_text, n = rewrite_yaml_from_box(path.read_text(), box_vars)
+        new_text, n = rewrite_yaml_from_box(path.read_text(), box_vars, kinds)
         path.write_text(new_text)
         print(f"take-box: {n} value(s) in {path} rewritten from the box", file=sys.stderr)
         args._settings_synced = True
@@ -786,12 +788,14 @@ def _settings_drift_guard(args: argparse.Namespace, coll_ir, client) -> int | No
 
 
 def cmd_pull_settings(args: argparse.Namespace) -> int:
-    """Write the box's Configuration values back into a settings YAML, keeping its comments."""
+    """Write the box's Configuration values back into a settings YAML, keeping its
+    comments. --dry-run reports what would change and writes nothing."""
     from settings_sync import (  # type: ignore
         box_config_vars,
         diff_config_vars,
         format_drifts,
         rewrite_yaml_from_box,
+        setting_kinds,
         yaml_config_vars,
     )
 
@@ -811,14 +815,19 @@ def cmd_pull_settings(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 1
     box_vars = box_config_vars(box)
-    drifts = diff_config_vars(yaml_config_vars(coll), box_vars)
-    new_text, n = rewrite_yaml_from_box(text, box_vars)
+    kinds = setting_kinds(coll)
+    drifts = diff_config_vars(yaml_config_vars(coll), box_vars, kinds)
+    new_text, n = rewrite_yaml_from_box(text, box_vars, kinds)
     if n == 0:
         print("pull-settings: the YAML already matches the box", file=sys.stderr)
         return 0
-    path.write_text(new_text)
     if drifts:
         print(format_drifts(drifts), file=sys.stderr)
+    if getattr(args, "dry_run", False):
+        print(f"pull-settings --dry-run: {n} value(s) would be written to {path} "
+              f"from instance {args.instance!r}; nothing written", file=sys.stderr)
+        return 0
+    path.write_text(new_text)
     print(f"pull-settings: {n} value(s) written to {path} from instance {args.instance!r}",
           file=sys.stderr)
     return 0
@@ -5735,6 +5744,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("input", help="the collection's YAML file (rewritten in place)")
     sp.add_argument("--instance", metavar="NAME", required=True,
                     help="pyfsr instance holding the collection")
+    sp.add_argument("--dry-run", action="store_true",
+                    help="report what would change; write nothing")
     sp.set_defaults(func=cmd_pull_settings)
 
     sp = sub.add_parser("pull-collection",

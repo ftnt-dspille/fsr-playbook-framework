@@ -12,6 +12,7 @@ Only Configuration-step vars take part. Keys starting with ``_`` (such as the
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +24,37 @@ from fsr_playbooks.compiler.settings import (
 )
 
 SET_VARIABLE_UUID = "04d0cf46-b6a8-42c4-8683-60a7eaa69e8f"
+
+# The box stores integer and duration settings as JSON numbers; the widget and
+# older writes may hold them as the string "2". Both are the same setting, so
+# the drift guard and pull-settings compare them as equal and write the YAML's
+# type (an unquoted int). Other kinds compare as they are.
+_NUMERIC_KINDS = frozenset({"integer", "duration"})
+_INT_RE = re.compile(r"-?\d+")
+
+
+def setting_kinds(coll: Collection) -> dict[str, str]:
+    """{setting name: kind} from the collection's ``settings:`` block."""
+    return {s.name: s.kind for s in (coll.settings or [])}
+
+
+def typed_value(value: Any, kind: str | None) -> Any:
+    """The value as the setting's kind stores it: "2" -> 2 for integer and duration."""
+    if isinstance(value, str):
+        t = value.strip()
+        if kind in _NUMERIC_KINDS and _INT_RE.fullmatch(t):
+            return int(t)
+        if kind == "boolean" and t.lower() in ("true", "false"):
+            return t.lower() == "true"
+    return value
+
+
+def same_value(a: Any, b: Any, kind: str | None = None) -> bool:
+    """True when two values of one setting are the same. Numeric settings compare
+    by number ("2" == 2); everything else compares exactly."""
+    if kind in _NUMERIC_KINDS:
+        return typed_value(a, kind) == typed_value(b, kind)
+    return a == b
 
 
 @dataclass(frozen=True)
@@ -86,7 +118,8 @@ def box_config_vars(coll_wire: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def diff_config_vars(yaml_vars: dict[str, dict[str, Any]],
-                     box_vars: dict[str, dict[str, Any]]) -> list[Drift]:
+                     box_vars: dict[str, dict[str, Any]],
+                     kinds: dict[str, str] | None = None) -> list[Drift]:
     """Differences that a push would silently rewrite on the box.
 
     A value that differs for a var both sides know is ``changed``: the box was
@@ -101,7 +134,7 @@ def diff_config_vars(yaml_vars: dict[str, dict[str, Any]],
         y, b = yaml_vars[pb], box_vars[pb]
         for var in sorted(b):
             if var in y:
-                if y[var] != b[var]:
+                if not same_value(y[var], b[var], (kinds or {}).get(var)):
                     drifts.append(Drift(pb, var, "changed", y[var], b[var]))
             else:
                 drifts.append(Drift(pb, var, "box_only", None, b[var]))
@@ -120,7 +153,8 @@ def format_drifts(drifts: list[Drift]) -> str:
     return "\n".join(lines)
 
 
-def rewrite_yaml_from_box(yaml_text: str, box_vars: dict[str, dict[str, Any]]) -> tuple[str, int]:
+def rewrite_yaml_from_box(yaml_text: str, box_vars: dict[str, dict[str, Any]],
+                          kinds: dict[str, str] | None = None) -> tuple[str, int]:
     """Return (new YAML text, number of values changed), comments preserved.
 
     For each playbook the box knows, every box Configuration var is written
@@ -151,12 +185,13 @@ def rewrite_yaml_from_box(yaml_text: str, box_vars: dict[str, dict[str, Any]]) -
             homes = [st for st in config_steps if var in (st.get("vars") or {})]
             if not homes:
                 homes = config_steps[:1]
+            kind = (kinds or {}).get(var)
             for step in homes:
                 if step.get("vars") is None:
                     step["vars"] = {}
-                if step["vars"].get(var) == value:
+                if var in step["vars"] and same_value(step["vars"][var], value, kind):
                     continue
-                step["vars"][var] = value
+                step["vars"][var] = typed_value(value, kind)
                 changed += 1
     buf = io.StringIO()
     yaml.dump(doc, buf)

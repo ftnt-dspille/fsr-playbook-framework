@@ -191,3 +191,56 @@ def test_pull_settings_refuses_a_yaml_that_does_not_parse(monkeypatch, tmp_path:
     assert cli.cmd_pull_settings(argparse.Namespace(input=str(path), instance="92")) == 1
     assert "fix the YAML errors" in capsys.readouterr().err
 
+
+
+# --- typed values: "2" and 2 are one integer or duration setting -------------
+
+def test_integer_setting_string_on_the_box_is_not_drift():
+    from settings_sync import same_value
+    assert same_value("2", 2, "integer") and same_value(2, "2", "duration")
+    assert not same_value("2", 3, "integer")
+    # Other kinds keep exact comparison: a text "2" is not the number 2.
+    assert not same_value("2", 2, "text")
+    coll = _coll()
+    from settings_sync import setting_kinds
+    kinds = setting_kinds(coll)
+    assert kinds == {"fg_critical": "integer", "sase_group": "text"}
+    assert diff_config_vars({"Alpha": {"fg_critical": 50}}, {"Alpha": {"fg_critical": "50"}}, kinds) == []
+    assert diff_config_vars({"Alpha": {"fg_critical": 50}}, {"Alpha": {"fg_critical": "50"}}) != []
+
+
+def test_rewrite_keeps_the_yaml_integer_when_the_box_has_the_same_number_as_a_string():
+    from settings_sync import setting_kinds
+    kinds = setting_kinds(_coll())
+    text, n = rewrite_yaml_from_box(YAML, {"Alpha": {"fg_critical": "50", "sase_group": "grp"}}, kinds)
+    assert n == 0 and text == YAML
+
+
+def test_rewrite_writes_integers_unquoted():
+    from settings_sync import setting_kinds
+    kinds = setting_kinds(_coll())
+    text, n = rewrite_yaml_from_box(YAML, {"Alpha": {"fg_critical": "80", "sase_group": "grp"}}, kinds)
+    assert n == 1
+    assert "fg_critical: 80" in text and "'80'" not in text and '"80"' not in text
+
+
+def test_pull_settings_dry_run_reports_and_writes_nothing(monkeypatch, tmp_path: Path, capsys):
+    path = tmp_path / "probe.yaml"
+    path.write_text(YAML)
+    monkeypatch.setattr(cli, "_instance_client", lambda name: _Stub())
+    monkeypatch.setattr(cli, "_fetch_live_collection", lambda client, ident: _box({"fg_critical": 80, "sase_group": "grp"}))
+    rc = cli.cmd_pull_settings(argparse.Namespace(input=str(path), instance="92", dry_run=True))
+    assert rc == 0
+    assert path.read_text() == YAML
+    err = capsys.readouterr().err
+    assert "would be written" in err and "nothing written" in err
+
+
+def test_pull_settings_dry_run_says_already_matches_when_types_differ_only(monkeypatch, tmp_path: Path, capsys):
+    path = tmp_path / "probe.yaml"
+    path.write_text(YAML)
+    monkeypatch.setattr(cli, "_instance_client", lambda name: _Stub())
+    monkeypatch.setattr(cli, "_fetch_live_collection", lambda client, ident: _box({"fg_critical": "50", "sase_group": "grp"}))
+    assert cli.cmd_pull_settings(argparse.Namespace(input=str(path), instance="92", dry_run=True)) == 0
+    assert "already matches" in capsys.readouterr().err
+    assert path.read_text() == YAML
