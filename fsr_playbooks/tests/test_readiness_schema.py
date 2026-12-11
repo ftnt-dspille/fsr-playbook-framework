@@ -179,6 +179,8 @@ def test_no_readiness_block_means_no_carrier():
     ("  connectors: [a, a]\n  checks: []", "twice"),
     ("  connectors: 42\n  checks: []", "must be auto, none"),
     ("  bogus: 1", "unknown readiness key(s) bogus"),
+    ("  checks: [{id: a, kind: manual, label: x, group: ''}]", "group must be a non-empty string"),
+    ("  checks: [{id: a, kind: manual, label: x, group: 3}]", "group must be a non-empty string"),
     ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, min: 0}]", "min must be a whole number"),
     ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, min: two}]", "min must be a whole number"),
     ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, where: {}}]", "where must be a non-empty"),
@@ -284,3 +286,12 @@ def test_record_exists_takes_min_and_an_optional_where():
     assert checks[0] == {"id": "managers", "kind": "record_exists", "label": "At least one manager",
                          "module": "ztpf_managers", "min": 1}
     assert checks[1]["where"] == {"status": "Online"} and checks[1]["min"] == 3
+
+
+def test_a_check_carries_its_group():
+    block = """  connectors: none
+  checks:
+    - {id: fgt_feed, kind: manual, label: Feed set, group: FortiGate}"""
+    res = compile_yaml(_yaml(block=block), default_db_path())
+    assert res.ok, [e.message for e in res.errors]
+    assert _carrier(res.fsr_json)["checks"][0]["group"] == "FortiGate"

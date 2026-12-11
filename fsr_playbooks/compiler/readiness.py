@@ -51,7 +51,7 @@ BUILTIN_CONNECTORS = frozenset({"code-snippet", "cyops_utilities"})
 
 _ID_RE = re.compile(r"^[a-z0-9_]+$")
 _TOP_KEYS = frozenset({"connectors", "checks"})
-_COMMON_KEYS = frozenset({"id", "kind", "label", "help", "after", "fix", "cost"})
+_COMMON_KEYS = frozenset({"id", "kind", "label", "help", "after", "fix", "cost", "group"})
 _KIND_FIELDS = {
     "system_setting": frozenset({"setting", "path", "equals"}),
     "record_exists": frozenset({"module", "where", "min"}),
@@ -183,6 +183,10 @@ def _parse_check(i: int, item: Any, pb_names: set[str], cfg_vars: set[str],
     if after is not None and (not isinstance(after, str) or not _ID_RE.match(after)):
         errors.append(_err(f"check {cid!r}: after must name a check id", f"{path}.after"))
         ok = False
+    group = item.get("group")
+    if group is not None and (not isinstance(group, str) or not group.strip()):
+        errors.append(_err(f"check {cid!r}: group must be a non-empty string", f"{path}.group"))
+        ok = False
     cost = item.get("cost")
     if cost is not None and cost not in COSTS:
         errors.append(_err(f"check {cid!r}: cost must be fast or slow", f"{path}.cost"))
@@ -195,6 +199,8 @@ def _parse_check(i: int, item: Any, pb_names: set[str], cfg_vars: set[str],
         out["help"] = help_
     if after is not None:
         out["after"] = after
+    if group is not None:
+        out["group"] = group
     if "fix" in item:
         out["fix"] = item["fix"]
     if cost is not None:

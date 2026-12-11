@@ -62,6 +62,7 @@ playbooks:
 | `after` | check | optional id of another check that must come first; no cycles |
 | `fix` | check | optional: `link`, `{run: <playbook name>}` or `{url: "#/..."}` |
 | `cost` | check | optional: `fast` (default) or `slow` (the widget runs it after first paint) |
+| `group` | check | optional display group, such as a product name (`FortiGate`). The widget groups checks by it; left out, the widget picks one (the connector's product, or the box itself) |
 
 ### connectors
 
