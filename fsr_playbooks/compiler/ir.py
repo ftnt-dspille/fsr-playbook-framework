@@ -187,6 +187,19 @@ class Setting:
 
 
 @dataclass
+class Readiness:
+    """The collection's `readiness:` block: what must be true before it works.
+
+    ``connectors`` is None for ``connectors: auto`` (derived from the playbooks'
+    connector steps at compile time), else the explicit list (``none`` is []).
+    ``checks`` are the normalized authored check mappings, in authored order.
+    See ``compiler/readiness.py`` for the wire shape (``_readiness``).
+    """
+    connectors: list[str] | None = None
+    checks: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class Collection:
     name: str
     description: str = ""
@@ -194,6 +207,8 @@ class Collection:
     playbooks: list[Playbook] = field(default_factory=list)
     # Collection-level operator settings (`settings:` block). Empty = none.
     settings: list[Setting] = field(default_factory=list)
+    # Collection readiness (`readiness:` block). None = no block.
+    readiness: Readiness | None = None
     # Push mode -- toggled by which top-level YAML key was used:
     #   "wrap"        -- YAML used `collection: <name>`. The push replaces
     #                   the whole collection (cascade-removes foreigns
