@@ -93,6 +93,12 @@ examples/         YAML fixtures + expected playbook JSON
 e2e/              live end-to-end harness
 ```
 
+## Collection readiness
+
+A collection can declare a setup checklist (`readiness:`) that the Playbook Control
+Panel widget checks and walks through. How to add one: `docs/READINESS_AUTHORING.md`.
+Exact schema: `docs/READINESS_SCHEMA.md`.
+
 ## Conventions
 
 - **Edit `fsr_playbooks/` here.** The connector consumes it only as the released

@@ -98,8 +98,9 @@ def _check_fix(fix: Any, path: str, pb_names: set[str], errors: list[CompileErro
                 return False
             return True
         if key == "url":
-            if not isinstance(val, str) or not val.startswith("#/"):
-                errors.append(_err("fix.url must be an in-app route starting with \"#/\"",
+            if not isinstance(val, str) or not (val.startswith("/") or val.startswith("#/")) \
+                    or val.startswith("//"):
+                errors.append(_err("fix.url must be an in-app path such as \"/modules/alerts\"",
                                    f"{path}.fix.url"))
                 return False
             return True

@@ -172,6 +172,7 @@ def test_no_readiness_block_means_no_carrier():
     ("  checks: [{id: a, kind: manual, label: x, fix: {run: Ghost Playbook}}]",
      "not a playbook in this collection"),
     ("  checks: [{id: a, kind: manual, label: x, fix: {url: https://example.com}}]", "fix.url must be"),
+    ("  checks: [{id: a, kind: manual, label: x, fix: {url: //evil.example.com}}]", "fix.url must be"),
     ("  checks: [{id: a, kind: manual, label: x, fix: maybe}]", "fix must be"),
     ("  checks: [{id: a, kind: manual, label: x, cost: medium}]", "cost must be fast or slow"),
     ("  checks: [{id: a, kind: manual, label: x, applies_to: [all]}]", "unknown key(s) applies_to"),
@@ -295,3 +296,12 @@ def test_a_check_carries_its_group():
     res = compile_yaml(_yaml(block=block), default_db_path())
     assert res.ok, [e.message for e in res.errors]
     assert _carrier(res.fsr_json)["checks"][0]["group"] == "FortiGate"
+
+
+def test_fix_url_takes_an_app_path():
+    block = """  connectors: none
+  checks:
+    - {id: a, kind: manual, label: A, fix: {url: /modules/alerts}}
+    - {id: b, kind: manual, label: B, fix: {url: "#/modules/alerts"}}"""
+    res = compile_yaml(_yaml(block=block), default_db_path())
+    assert res.ok, [e.message for e in res.errors]
