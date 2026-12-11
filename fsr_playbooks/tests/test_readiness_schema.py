@@ -179,6 +179,10 @@ def test_no_readiness_block_means_no_carrier():
     ("  connectors: [a, a]\n  checks: []", "twice"),
     ("  connectors: 42\n  checks: []", "must be auto, none"),
     ("  bogus: 1", "unknown readiness key(s) bogus"),
+    ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, min: 0}]", "min must be a whole number"),
+    ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, min: two}]", "min must be a whole number"),
+    ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, where: {}}]", "where must be a non-empty"),
+    ("  checks: [{id: a, kind: record_exists, label: x}]", "missing required key module"),
 ])
 def test_readiness_block_errors_are_clear(block, fragment):
     msgs = _errors(_yaml(block=block))
@@ -267,3 +271,16 @@ def test_readiness_from_carriers_reads_the_first_decodable_one():
     assert out == Readiness(connectors=["x"], checks=[
         {"id": "c", "kind": "connector_action", "label": "l", "connector": "x", "operation": "op"}])
     assert readiness_from_carriers([], []) is None
+
+
+def test_record_exists_takes_min_and_an_optional_where():
+    block = """  connectors: none
+  checks:
+    - {id: managers, kind: record_exists, module: ztpf_managers, min: 1, label: At least one manager}
+    - {id: devices, kind: record_exists, module: ztpf_devices, where: {status: Online}, min: 3, label: Three devices}"""
+    res = compile_yaml(_yaml(block=block), default_db_path())
+    assert res.ok, [e.message for e in res.errors]
+    checks = _carrier(res.fsr_json)["checks"]
+    assert checks[0] == {"id": "managers", "kind": "record_exists", "label": "At least one manager",
+                         "module": "ztpf_managers", "min": 1}
+    assert checks[1]["where"] == {"status": "Online"} and checks[1]["min"] == 3
