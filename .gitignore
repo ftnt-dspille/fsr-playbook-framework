@@ -145,3 +145,4 @@ dist/
 data/corpus_index.db
 data/corpus_index.db-shm
 data/corpus_index.db-wal
+.venv-ci/

@@ -17,6 +17,21 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+# The committed catalog is the one reference DB a clean checkout (CI) has. Pin
+# every lookup to it: left alone, resolution follows local state ($FSRPB_DB, then
+# a gitignored data/fsr_reference.db), so a developer's dev DB or a stray file
+# changes what these tests see, and CI cannot reproduce the result.
+PACKAGED_DB = REPO / "fsr_playbooks" / "_data" / "fsr_reference.db"
+
+
+@pytest.fixture(autouse=True)
+def _pin_packaged_reference_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    # find_recipe reads _shared.DB_PATH, captured at import time, so the env
+    # var alone is too late once another test module has imported it.
+    from fsr_playbooks.mcp_server import _shared
+
+    monkeypatch.setenv("FSRPB_DB", str(PACKAGED_DB))
+    monkeypatch.setattr(_shared, "DB_PATH", PACKAGED_DB)
 
 
 # --------------------------------------------------------------------------
@@ -117,10 +132,6 @@ def test_corpus_index_hashes_and_dedups(tmp_path, monkeypatch) -> None:
 # --------------------------------------------------------------------------
 def test_find_recipe_ranks_canonical_first_then_corpus() -> None:
     from fsr_playbooks.mcp_server.tools_recipe import find_recipe
-
-    db = REPO / "data" / "fsr_reference.db"
-    if not db.exists():
-        pytest.skip("dev reference DB missing")
 
     r = find_recipe(query="enrich ip reputation", limit=5)
     assert r["ok"]
