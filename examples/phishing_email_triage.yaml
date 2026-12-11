@@ -1,0 +1,104 @@
+# Flagship: Phishing email triage (record-action on alerts).
+#
+# A complete analyst workflow: right-click a phishing alert -> Execute.
+# The playbook reads the reported URL + sender off the alert, enriches the
+# URL reputation, sets a verdict, and branches. Malicious/suspicious mail
+# pauses for a human decision (a manual_input form with a CONDITIONAL field),
+# then stamps the chosen disposition back on the alert. Clean mail is closed
+# automatically.
+#
+# Dogfoods WS1/WS2: the manual_input uses the friendly `inputs:`/`kind:`
+# form with a `visible_when` conditional field (the escalation note only
+# appears when the analyst picks "Escalate").
+#
+# Placeholders only -- swap `virustotal` for your own reputation connector.
+
+collection: FSRPB Flagship Phishing
+description: Triage a reported phishing alert -- enrich, decide, HITL, disposition.
+visible: true
+
+playbooks:
+  - name: Phishing Email Triage
+    description: Enrich the reported URL, branch on verdict, pause for the analyst, stamp disposition.
+    is_active: true
+    steps:
+      - name: Triage Phishing Report      # Execute-menu action on an alert
+        type: start
+        next: Read indicators
+        module: alerts
+        button_label: "Triage Phishing Report"
+        requires_record: true
+        run_mode: per_record
+
+      - name: Read indicators
+        type: set_variable
+        next: Enrich URL
+        vars:
+          reported_url: "{{ vars.input.records[0].url | default('') }}"
+
+      - name: Enrich URL
+        type: connector
+        next: Score verdict
+        connector: virustotal
+        operation: query_url
+        config: ""
+        params:
+          url: "{{ vars.reported_url }}"
+
+      - name: Score verdict
+        type: set_variable
+        next: Branch on verdict
+        vars:
+          malicious_count: "{{ vars.steps.Enrich_URL.data.attributes.last_analysis_stats.malicious | default(0) }}"
+          suspicious_count: "{{ vars.steps.Enrich_URL.data.attributes.last_analysis_stats.suspicious | default(0) }}"
+
+      - name: Branch on verdict
+        type: decision
+        conditions:
+          - display: malicious
+            when: "{{ (vars.malicious_count | int) > 0 }}"
+            next: Analyst decision
+          - display: suspicious
+            when: "{{ (vars.malicious_count | int) == 0 and (vars.suspicious_count | int) > 0 }}"
+            next: Analyst decision
+          - display: clean
+            when: "{{ (vars.malicious_count | int) == 0 and (vars.suspicious_count | int) == 0 }}"
+            next: Close as clean
+
+      - name: Analyst decision
+        # Friendly inputs: a disposition picker plus a note that only shows
+        # when the analyst escalates (visible_when -> WS1/WS2 dogfood).
+        type: manual_input
+        next: Apply disposition
+        title: "Phishing disposition"
+        description: "URL **{{ vars.reported_url }}** scored {{ vars.malicious_count }} malicious / {{ vars.suspicious_count }} suspicious. Choose a disposition."
+        options: [Submit]
+        inputs:
+          - {name: disposition, kind: select, label: "Disposition", required: true, options: [Quarantine, Release, Escalate]}
+          - {name: notify_user, kind: checkbox, label: "Notify the reporting user", default: true}
+          - {name: escalation_notes, kind: textarea, label: "Escalation notes", visible_when: {field: disposition, eq: Escalate}}
+
+      - name: Apply disposition
+        # status must be a value from the AlertStatus picklist (Open,
+        # Investigating, Pending, Re-Opened, Closed) -- the chosen disposition
+        # is a triage outcome, recorded in the description, not the status.
+        type: update_record
+        next: Done
+        record: "{{ vars.input.records[0]['@id'] }}"
+        module: alerts
+        fields:
+          status: "Investigating"
+          description: "Phishing triage: {{ vars.steps.Analyst_decision.input.disposition }} (VT malicious={{ vars.malicious_count }}). {{ vars.steps.Analyst_decision.input.escalation_notes | default('') }}"
+        operation: Replace
+
+      - name: Done
+        type: end
+
+      - name: Close as clean
+        type: update_record
+        record: "{{ vars.input.records[0]['@id'] }}"
+        module: alerts
+        fields:
+          status: "Closed"
+          description: "Phishing triage: URL clean on reputation, auto-closed."
+        operation: Replace

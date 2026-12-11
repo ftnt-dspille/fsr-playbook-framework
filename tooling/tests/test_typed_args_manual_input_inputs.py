@@ -65,9 +65,9 @@ def test_kind_enum_is_the_full_live_grounded_set():
 
 
 def test_kind_enum_count_matches_resolver():
-    # 28 kinds (the dict has 28 distinct keys).
+    # 29 kinds (the dict has 29 distinct keys; emailTemplate was added).
     kind_prop = _schema_inputs_items()["properties"]["kind"]
-    assert len(kind_prop["enum"]) == len(_KNOWN_KINDS) == 28
+    assert len(kind_prop["enum"]) == len(_KNOWN_KINDS) == 29
 
 
 def test_name_and_kind_are_required():

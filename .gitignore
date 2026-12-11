@@ -140,3 +140,9 @@ build/
 dist/
 *.db.bak-*
 **/*.db.bak-*
+
+# WS4 Tier-B local corpus index (metadata only, never shipped)
+data/corpus_index.db
+data/corpus_index.db-shm
+data/corpus_index.db-wal
+.venv-ci/

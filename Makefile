@@ -14,7 +14,7 @@
 #   - Python deps are managed by uv. `make sync` to install/update everything.
 #     The Makefile uses `uv run` so it always picks the project venv at .venv/.
 
-.PHONY: jinja-export jinja-probe jinja-docs jinja-verify backend frontend dev e2e tests tests-random playbook-tests verify lint clean help sync bootstrap preflight kill-ports chat-fast chat-drive chat-calibrate enhance-live release ci-watch corpus-gate corpus-gen corpus-triage matrix tool-gate agreement mypy mypy-gate typecheck typecheck-strict doctor db-restore wire-audit wire-census test-effect-probes
+.PHONY: ci hooks jinja-export jinja-probe jinja-docs jinja-verify backend frontend dev e2e tests tests-random playbook-tests verify lint clean help sync bootstrap preflight kill-ports chat-fast chat-drive chat-calibrate enhance-live release ci-watch corpus-gate corpus-gen corpus-triage matrix tool-gate agreement mypy mypy-gate typecheck typecheck-strict doctor db-restore wire-audit wire-census test-effect-probes
 
 PY        := uv run python
 FRONTEND_DIR := web/frontend
@@ -73,6 +73,11 @@ tests: ## fast pytest (excludes live + slow); incl. the offline golden-trace pin
 
 playbook-tests: ## fsr_playbooks offline suite (the shipped package: harness readers, compiler, llm) -- also run by `make verify`
 	$(VENV_PY) -m pytest fsr_playbooks/tests/ -q -p no:randomly
+
+library: ## WS4: refresh the canonical (Tier-A, ships) recipes + rebuild the local corpus index (Tier-B, gitignored)
+	$(VENV_PY) -m scripts.harvest_canonical
+	@test -d data/solution_packs && $(VENV_PY) -m tooling.index_corpus --stats \
+	  || echo "note: data/solution_packs absent -- run 'python -m tooling.harvest_solution_packs --from-repo' to build the Tier-B corpus"
 
 # Order-dependence gate (PLAN_testing_that_can_fail 0.3). A suite whose tests
 # leak state into one another can go green for reasons unrelated to the code --
@@ -164,6 +169,12 @@ chat-calibrate: ## live: capability gate over every investigation fixture (costs
 # having; do not diff one against the other.
 enhance-live: ## live: enhance-DELIVERY gate -- drive every enhance_scenario, grade emit_enhancement_offer vs prose (SCENARIO=<name> RUNS=n CONFIG=name). Needs .env + deployed connector.
 	$(PY) tooling/evals/enhance_live.py $(if $(SCENARIO),--only $(SCENARIO),) $(if $(RUNS),--runs $(RUNS),) $(if $(CONFIG),--config $(CONFIG),)
+
+ci: ## run exactly what .github/workflows/ci.yml runs, in a fresh CI-equivalent venv (.venv-ci)
+	@scripts/ci_local.sh
+
+hooks: ## install the pre-push hook that runs `make ci` before every push
+	@scripts/install_hooks.sh
 
 lint: ## ruff lint (pyflakes F-rules) over fsr_playbooks + tooling
 	uv run ruff check fsr_playbooks/ tooling/

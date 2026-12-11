@@ -1842,6 +1842,91 @@ def _build_inputs_shape_text() -> str:
 _INPUTS_SHAPE_TEXT = _build_inputs_shape_text()
 
 
+# ── The COMPLETE, compact input-field reference, generated from the compiler ──
+def _build_input_fields_reference() -> str:
+    """The full `inputs:` field reference, rendered from the compiler's single
+    source of truth so it can never drift from what the resolver accepts.
+
+    Everything here is derived, nothing hand-copied:
+      - kind -> UI title / formType       : PicklistMixin._INPUT_FIELD_KINDS / _TITLE
+      - which kinds need options:/picklist:/module: : derived from each row
+      - the visible_when: operators         : normalizers._VISIBLE_WHEN_OPS
+      - which kinds need a data source       : normalizers._TRIGGER_INPUT_NEEDS_SOURCE
+
+    It opens with the same `kind is one of: ...` enum sentence the slim
+    inputs_shape note used, so the discovery <-> validator sync test keeps a
+    single pattern to anchor on.
+    """
+    from ..compiler.resolver.normalizers import (
+        _TRIGGER_INPUT_NEEDS_SOURCE,
+        _VISIBLE_WHEN_OPS,
+    )
+    from ..compiler.resolver.picklists import PicklistMixin
+
+    kinds = PicklistMixin._INPUT_FIELD_KINDS
+    titles = PicklistMixin._INPUT_FIELD_TITLE
+    kinds_str = ", ".join(sorted(kinds))
+
+    def _extra_key(spec: dict) -> str:
+        if spec.get("formType") == "dynamicList":
+            return "`options:`"
+        if spec.get("dataType") in ("picklist", "multiselectpicklist"):
+            return "`picklist:`"
+        if spec.get("dataType") == "lookup":
+            return "`module:`"
+        return "—"
+
+    def _receives(spec: dict) -> str:
+        if spec.get("dataType") == "datetime":
+            return "epoch int"
+        t = str(spec.get("type"))
+        return {
+            "string": "string", "integer": "integer", "number": "number",
+            "boolean": "boolean", "object": "object", "array": "list",
+            "picklists": "picklist value(s)", "lookup": "record",
+        }.get(t, t)
+
+    lines = [
+        # Enum sentence first -- the sync test anchors on `kind is one of: ...`.
+        f"Each entry: `{{name, kind, label?, tooltip?, required?, default?}}` "
+        f"plus the per-kind key below. kind is one of: {kinds_str}.",
+        "",
+        "Read the submitted value at `vars.input.params.<name>` (a `type: "
+        "start` record action) or `vars.steps.<step>.input.<name>` (after a "
+        "`manual_input`).",
+        "",
+        "| kind | UI field | needs | receives |",
+        "|---|---|---|---|",
+    ]
+    for kind in sorted(
+        kinds,
+        key=lambda k: (kinds[k].get("dataType", ""),
+                       kinds[k].get("formType", ""), k),
+    ):
+        spec = kinds[kind]
+        lines.append(
+            f"| `{kind}` | {titles.get(kind, kind)} | "
+            f"{_extra_key(spec)} | {_receives(spec)} |"
+        )
+
+    needs = ", ".join(f"`{k}`" for k in sorted(_TRIGGER_INPUT_NEEDS_SOURCE))
+    ops = ", ".join(f"`{o}`" for o in _VISIBLE_WHEN_OPS)
+    lines += [
+        "",
+        f"**Needs a data source:** {needs} — `picklist`/`multiselectpicklist` "
+        "take `picklist:` (an FSR picklist name), `lookup` takes `module:`. "
+        "`select`/`multiselect` take `options:` (a list, or jinja that resolves "
+        "to one). These are compile-time errors when missing.",
+        f"**`visible_when:` operators:** {ops} (`in`/`nin` take a list; "
+        "`isnull: true`). One condition, a list (ANDed), or "
+        "`{logic: OR, conditions: [...]}`.",
+    ]
+    return "\n".join(lines)
+
+
+_INPUT_FIELDS_REFERENCE = _build_input_fields_reference()
+
+
 # Friendly authoring forms the compiler resolver normalizes. The AI
 # should prefer these over the wire form when both work -- they're
 # shorter, more readable, and harder to malform. Keys that aren't in
@@ -1850,7 +1935,8 @@ _INPUTS_SHAPE_TEXT = _build_inputs_shape_text()
 _FRIENDLY_FORMS: dict[str, dict[str, Any]] = {
     "start": {
         "accepted_keys": ["module", "modules", "button_label",
-                          "requires_record", "run_mode"],
+                          "requires_record", "run_mode", "inputs"],
+        "inputs_shape": _INPUTS_SHAPE_TEXT,
         "note": (
             "Manual / designer trigger: it runs only when someone clicks "
             "it. If the playbook should fire BY ITSELF when a record is "
@@ -1861,8 +1947,10 @@ _FRIENDLY_FORMS: dict[str, dict[str, Any]] = {
             "designer trigger. With a `module:` set it becomes a "
             "record-context Execute action -- `button_label:` is what the "
             "user sees in the Execute menu (NOT the step name). "
-            "`run_mode: per_record` (default) or `once_for_all`. Keys go "
-            "at the step level (no `arguments:` wrapper)."
+            "`run_mode: per_record` (default) or `once_for_all`. An optional "
+            "`inputs:` list (below) prompts the operator; values arrive at "
+            "`vars.input.params.<name>`. Keys go at the step level (no "
+            "`arguments:` wrapper)."
         ),
         "example": {
             "type": "start",
@@ -2508,9 +2596,18 @@ def _render_step_type_md(short: str, ff: dict, st_row: dict) -> str:
     # enum, `when_shape` for start_on_* documents the filter object,
     # etc. Nested-dict extras (`message_block`) are too detailed for
     # slim mode and stay verbose-only.
+    # `inputs_shape` is a flag that this step takes an `inputs:` form; its
+    # complete reference is rendered as its own `## input fields` section
+    # (generated from the compiler constants), so skip the collapsed note.
+    if ff.get("inputs_shape"):
+        lines.append("")
+        lines.append("## input fields")
+        lines.append(_INPUT_FIELDS_REFERENCE)
+
     skip = {"note", "shape", "example", "yaml_example",
             "accepted_keys", "accepted_keys_arguments",
             "accepted_keys_step_level", "do_not_use",
+            "inputs_shape",
             "reads_outputs_at", "reads_inputs_at"}
     extras: list[tuple[str, str]] = []
     for k, val in ff.items():

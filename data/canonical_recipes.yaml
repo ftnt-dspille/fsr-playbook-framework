@@ -1,0 +1,184 @@
+# Tier-A canonical playbook library (WS4).
+#
+# One clean, minimal example per authoring *kind*, drawn from examples/.
+# These are our own vetted, box-free files -- they compile offline and carry
+# no lab provenance -- so they SHIP in the recipes table (kind='canonical')
+# and rank ahead of the real-corpus Tier-B matches in find_recipe.
+#
+# harvest_canonical.py reads this manifest, compiles each file to prove it is
+# still valid, and inserts it. Each entry:
+#   file         - path under examples/ (the .yaml authoring source)
+#   kind         - authoring pattern slug (the find_recipe `kind` filter value)
+#   when_to_use  - one line: when an author reaches for this shape
+#   demonstrates - the concrete techniques the file teaches
+#
+# Keep this list to ONE strong example per kind. Add a kind only when the
+# corpus and WS1/WS2 priorities show authors actually need it.
+
+recipes:
+  # --- Trigger kinds (what learners need first) -------------------------
+  - file: demo_alert_action.yaml
+    kind: trigger_manual
+    when_to_use: >-
+      A record-context action: the analyst right-clicks an alert/incident and
+      picks "Execute". Half of all real FSR playbooks fire this way.
+    demonstrates: >-
+      type: record_action (compiles to cybersponse.action); reading the
+      triggering record at vars.input.records[0]; stamping a verdict back.
+
+  - file: demo_alert_on_create.yaml
+    kind: trigger_on_create
+    when_to_use: >-
+      Fire automatically when a new record (alert/incident) is created.
+    demonstrates: >-
+      type: on_create start trigger; acting on the freshly created record;
+      a notification (email) tail.
+
+  - file: demo_alert_on_status_change.yaml
+    kind: trigger_on_update
+    when_to_use: >-
+      Fire when a record is updated -- e.g. status moves to a new value.
+    demonstrates: >-
+      type: on_update start trigger; gating on a field change.
+
+  - file: parent_calls_child.yaml
+    kind: parent_child
+    when_to_use: >-
+      Split logic into a reusable child (subroutine) playbook a parent invokes
+      with input parameters -- the referenced-trigger shape (674 of the corpus).
+    demonstrates: >-
+      A parent WorkflowReference step calling a child; passing input params;
+      the child's referenced (abstract_trigger) start.
+
+  # --- Enrichment -------------------------------------------------------
+  - file: demo_virustotal_ip.yaml
+    kind: enrichment
+    when_to_use: >-
+      Enrich an indicator against one external source, then branch on the
+      result -- the smallest end-to-end input -> enrich -> decide -> act shape.
+    demonstrates: >-
+      A connector call (VirusTotal); a Decision branching on a real response
+      field (last_analysis_stats.malicious); no hardcoded verdicts.
+
+  - file: alert_enrichment_fanin.yaml
+    kind: enrichment_fanin
+    when_to_use: >-
+      Enrich one indicator from more than one source and blend (fan-in) the
+      results into a single verdict before deciding.
+    demonstrates: >-
+      Two independent reputation connector calls gathered into one combine
+      step that reads both by name and computes a blended score; placeholder
+      connectors only.
+
+  # --- Human-in-the-loop ------------------------------------------------
+  - file: manual_input_then_act.yaml
+    kind: manual_input
+    when_to_use: >-
+      Pause for an analyst to fill a form, then act on what they entered.
+    demonstrates: >-
+      The friendly inputs:/kind: surface (text, picklist, etc.); reading
+      submitted values at vars.request.data; acting on them.
+
+  - file: demo_manual_input.yaml
+    kind: hitl_approval
+    when_to_use: >-
+      Gate a destructive/irreversible action behind an explicit human approval.
+    demonstrates: >-
+      A manual_input/approval step; branching on the analyst's choice.
+
+  # --- Decision / branching --------------------------------------------
+  - file: decision_branch.yaml
+    kind: decision_branch
+    when_to_use: >-
+      Route execution down different paths based on record/field values.
+    demonstrates: >-
+      type: decision with multiple conditions and routes (high/low severity).
+
+  # --- Record CRUD ------------------------------------------------------
+  - file: demo_record_create.yaml
+    kind: record_create
+    when_to_use: >-
+      Create a new record (alert, indicator, task, note) from a playbook.
+    demonstrates: >-
+      type: create_record (InsertData); setting module fields; a cleanup
+      marker for repeatable runs.
+
+  - file: find_and_update.yaml
+    kind: record_find_update
+    when_to_use: >-
+      Look a record up by a query, then mutate it -- the backbone of most
+      ingestion and correlation playbooks (~38% of the corpus).
+    demonstrates: >-
+      find_record (query with eq/contains/in) then update_record on the hit.
+
+  # --- Iteration --------------------------------------------------------
+  - file: demo_for_each.yaml
+    kind: loop
+    when_to_use: >-
+      Repeat a step once per element of a list.
+    demonstrates: >-
+      for_each over a built list; binding each element as vars.item; per-item
+      record creation (non-bulk so on-create triggers still fire).
+
+  # --- Inline code ------------------------------------------------------
+  - file: demo_code_snippet.yaml
+    kind: code_snippet
+    when_to_use: >-
+      Run a small block of inline Python when no connector/step covers the
+      transform you need.
+    demonstrates: >-
+      The code: (multiline) authoring shape over the code-snippet connector;
+      optional config: to pick a non-default connector configuration.
+
+  # --- Timing -----------------------------------------------------------
+  - file: demo_delay.yaml
+    kind: delay
+    when_to_use: >-
+      Wait a fixed interval before the next step (e.g. let an async job settle).
+    demonstrates: >-
+      A delay step with a duration.
+
+  # --- Ingestion / feeds ------------------------------------------------
+  - file: recipe_data_ingestion.yaml
+    kind: data_ingest
+    when_to_use: >-
+      Pull records from a source on a schedule and create/update them in FSR.
+    demonstrates: >-
+      The data-ingestion shape: fetch, map, create; non-bulk create so alert
+      triggers fire.
+
+  - file: recipe_threat_feed.yaml
+    kind: threat_feed
+    when_to_use: >-
+      Bulk-ingest indicators from a threat feed.
+    demonstrates: >-
+      IngestBulkFeed with for_each.__bulk=true for high-volume indicator
+      creation.
+
+  # --- Flagship composites (WS5 dogfood: full end-to-end workflows) ----
+  - file: phishing_email_triage.yaml
+    kind: phishing_triage
+    when_to_use: >-
+      Triage a reported phishing alert end to end: enrich the URL, branch on
+      the verdict, pause for an analyst disposition, then stamp the alert.
+    demonstrates: >-
+      record_action trigger; connector enrichment; decision on the score; a
+      manual_input with friendly inputs:/kind: and a visible_when conditional
+      field (escalation note shows only on Escalate); update_record.
+
+  - file: ioc_enrichment_containment.yaml
+    kind: containment
+    when_to_use: >-
+      Enrich an alert's IOC and, on a malicious verdict, contain it: push a
+      firewall block, notify the SOC, and record the action.
+    demonstrates: >-
+      The clean "IOC auto-block" shape: enrich -> decision -> containment
+      connector + notification + update_record; placeholder connectors only.
+
+  # --- Reference / kitchen sink ----------------------------------------
+  - file: all_step_types_validation.yaml
+    kind: reference
+    when_to_use: >-
+      See every supported step type wired together in one compileable file.
+    demonstrates: >-
+      A broad sampling of step types for copy-paste reference.

@@ -16,6 +16,7 @@ from .errors import CompileError, ErrorCode
 from .ir import Collection
 from .linter import lint
 from .parser import _autofix_yaml_footguns, parse_yaml
+from .readiness import attach_readiness
 from .reference_lint import reference_lint
 from .resolver import Resolver
 from .step_bracket_refs import normalize_step_bracket_refs
@@ -233,6 +234,9 @@ def compile_yaml(
         # Hard walker codes (now(): undefined on FortiSOAR) block; everything else stays advisory.
         if any(e.severity == "error" for e in lint_errs):
             return _blocked(all_warnings)
+    # Readiness carrier: written after the resolver so connector steps carry the
+    # catalog version. Runs after validation, so no check sees the carrier var.
+    attach_readiness(coll.playbooks, coll.readiness, all_warnings)
     enrich_diagnostics(coll, all_warnings)
 
     return CompileResult(fsr_json=emit(coll), errors=all_warnings, ir=coll)

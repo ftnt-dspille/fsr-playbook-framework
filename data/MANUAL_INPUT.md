@@ -129,7 +129,20 @@ The shape of a single inputVariable item (per UI bundle):
 }
 ```
 
-**Worth verifying live:** since the corpus has no `inputVariables[]` examples, the exact field-shape semantics (especially `picklist`/`lookup` payload formats) are best confirmed by building a one-off test playbook with each type and reading `retrieve_wfinput`'s response.
+**Verified on 8.0.1 (probe playbook, one field per kind, pushed and read back):** FSR stores each field's shape as sent, so the compiler emits the stored form directly.
+
+- `select` -> `formType: dynamicList`, `type: array`, `options: [...]`, `collection: false`. The field submits the plain string chosen.
+- `multiselect` -> the same dynamicList with `collection: true`.
+- `picklist` -> `formType: picklist`, `dataType: picklist`, `type: picklists`, `templateUrl: typeahead.html`, plus `dataSource: {model: picklists, query: {filters: [{field: listName__name, operator: eq, value: <list>}], sort: [{field: orderIndex, direction: ASC}]}}`. FSR keeps no bare `picklist` key.
+- `multiselectpicklist` -> the same dataSource with `dataType: multiselectpicklist`, `collection: true`, `templateUrl: typeahead.multiselect.html`.
+- `lookup` -> `formType: lookup`, `type: <module>`, `dataSource: {model: <module>}`.
+- `emailTemplate` -> `formType`/`dataType: emailTemplate`, `type: string`, `templateUrl: emailTemplate.html`, default `{content, selectedTemplate, subject}`.
+- `datetime` -> `dataType: datetime`, `type: integer` (epoch), `templateUrl: datetime.html`.
+- `decimal` -> `dataType: decimal`, `type: number`, `templateUrl: number.html`.
+- `file` -> `dataType: file`, `dataSource: {model: files}`.
+- `visibilityQuery` (from `visible_when:`) is stored as sent with `_addVisibilityConditions: true`.
+
+What this does not prove: that the Execute dialog or the manual_input form draws each field. A pushed shape is only the stored shape; the render is a UI check.
 
 ## 6. `email_notification` and channels
 

@@ -63,6 +63,7 @@ _Auto-generated from `cli.build_parser()` -- re-run `python3 scripts/external/du
 - [`fsrpb provision`](#fsrpb-provision) -- Teach the reference store about a single connector.
 - [`fsrpb pull`](#fsrpb-pull) -- 
 - [`fsrpb pull-collection`](#fsrpb-pull-collection) -- 
+- [`fsrpb pull-settings`](#fsrpb-pull-settings) -- 
 - [`fsrpb purge`](#fsrpb-purge) -- 
 - [`fsrpb push`](#fsrpb-push) -- 
 - [`fsrpb recipe`](#fsrpb-recipe) -- 
@@ -676,6 +677,13 @@ Usage:
 | `collection` | collection name or UUID | -- |
 | `-o`, `--output` |  | -- |
 
+### `pull-settings`
+
+| arg | help | meta |
+| --- | --- | --- |
+| `input` | the collection's YAML file (rewritten in place) | -- |
+| `--instance` | pyfsr instance holding the collection | required |
+
 ### `purge`
 
 | arg | help | meta |
@@ -698,6 +706,8 @@ Usage:
 | `--allow-foreign-loss` | safe mode: proceed even if the target collection contains workflows not in this YAML. Bulkupsert will cascade-remove them. Use only when you intentionally want to drop them. | -- |
 | `--confirm-overwrite` | replace mode: proceed even when the target collection contains out-of-band workflows (added via the FSR UI after your last pull). Without this flag, replace mode refuses to purge when drift is detected, preventing a silent clobber of UI edits. | -- |
 | `--skip-connector-check` | skip the live connector-installation preflight (warnings only by default). Use when pushing to a box that will have connectors installed later. | -- |
+| `--take-box` | when the box's Configuration values differ from the YAML, rewrite the YAML's values from the box (comments kept) and push | -- |
+| `--overwrite-box` | when the box's Configuration values differ from the YAML, publish the YAML values anyway (box-only vars are dropped) | -- |
 
 ### `recipe`
 

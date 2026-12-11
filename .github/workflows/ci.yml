@@ -36,6 +36,14 @@ jobs:
       # main.
       - run: scripts/ci_suite.sh lint
 
+  actionlint:
+    name: actionlint (workflow files)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      # Pinned actionlint, same command as `make ci` (scripts/ci_suite.sh).
+      - run: scripts/ci_suite.sh actionlint
+
   test:
     name: pytest (py${{ matrix.python }})
     runs-on: ubuntu-latest

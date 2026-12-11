@@ -45,8 +45,8 @@ def _fresh_copy(src: Path, dest: Path) -> Path:
     return dest
 
 
-def inject_info_missing_field(src: Path, dest: Path, field: str = "publisher") -> dict | None:
-    """Drop a required top-level info.json field -> INFO001."""
+def inject_info_missing_field(src: Path, dest: Path, field: str = "label") -> dict | None:
+    """Drop a required top-level info.json field -> INFO001. ('publisher' is not required by the importer.)"""
     dest = _fresh_copy(src, dest)
     info_path = dest / "info.json"
     info = json.loads(_read_text(info_path))

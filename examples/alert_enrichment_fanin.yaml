@@ -1,0 +1,92 @@
+# Flagship: multi-source enrichment fan-in (record-action on alerts).
+#
+# Enriches one indicator against TWO reputation sources, then fans both
+# results into a single combine step that computes one blended verdict and
+# a human-readable summary comment on the alert. This is the "fan-in" shape
+# the corpus lacks: several enrichments converging on one decision.
+#
+# FSR runs steps along the arrows; the combine step reads each source's
+# output by name (`vars.steps.<step>.data`), so the sources are gathered
+# in sequence and merged in one place. Swap the two reputation connectors
+# for your own.
+
+collection: FSRPB Flagship Fan-in
+description: Enrich an IP against two sources and blend them into one verdict.
+visible: true
+
+playbooks:
+  - name: Multi-Source Enrichment Fan-in
+    description: Gather VirusTotal + AlienVault OTX on one IP, blend to a single verdict, comment.
+    is_active: true
+    steps:
+      - name: Enrich From All Sources   # Execute-menu action on an alert
+        type: start
+        next: Read IP
+        module: alerts
+        button_label: "Enrich From All Sources"
+        requires_record: true
+        run_mode: per_record
+
+      - name: Read IP
+        type: set_variable
+        next: Source VirusTotal
+        vars:
+          ioc_ip: "{{ vars.input.records[0].sourceIp | default('') }}"
+
+      - name: Source VirusTotal
+        type: connector
+        next: Source OTX
+        connector: virustotal
+        operation: query_ip
+        config: ""
+        params:
+          ip: "{{ vars.ioc_ip }}"
+
+      - name: Source OTX
+        type: connector
+        next: Combine verdicts
+        connector: alienvault-otx
+        operation: get_ip_reputation
+        config: ""
+        params:
+          indicator_type: IPv4
+          ip_address: "{{ vars.ioc_ip }}"
+
+      - name: Combine verdicts
+        # Fan-in: read BOTH sources in one place and blend.
+        type: set_variable
+        next: Branch on blended
+        vars:
+          vt_malicious: "{{ vars.steps.Source_VirusTotal.data.attributes.last_analysis_stats.malicious | default(0) }}"
+          otx_pulses: "{{ vars.steps.Source_OTX.data.pulse_info.count | default(0) }}"
+          blended_score: "{{ (vars.steps.Source_VirusTotal.data.attributes.last_analysis_stats.malicious | default(0) | int) + (vars.steps.Source_OTX.data.pulse_info.count | default(0) | int) }}"
+
+      - name: Branch on blended
+        type: decision
+        conditions:
+          - display: flagged
+            when: "{{ (vars.blended_score | int) > 0 }}"
+            next: Comment flagged
+          - display: clean
+            when: "{{ (vars.blended_score | int) == 0 }}"
+            next: Comment clean
+
+      - name: Comment flagged
+        type: set_variable
+        record: "{{ vars.input.records[0]['@id'] }}"
+        message:
+          type: comment
+          content: >
+            <p><strong>Flagged by {{ vars.blended_score }} source signal(s)</strong>
+            for IP <strong>{{ vars.ioc_ip }}</strong> --
+            VirusTotal malicious: {{ vars.vt_malicious }}, OTX pulses:
+            {{ vars.otx_pulses }}.</p>
+
+      - name: Comment clean
+        type: set_variable
+        record: "{{ vars.input.records[0]['@id'] }}"
+        message:
+          type: comment
+          content: >
+            <p>No reputation signal for IP <strong>{{ vars.ioc_ip }}</strong>
+            across VirusTotal or OTX.</p>

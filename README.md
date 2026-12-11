@@ -66,6 +66,8 @@ make tests         # fast pytest (excludes live + slow), incl. the offline golde
 make dev           # run backend (:47821) + frontend (:47822) together
 make e2e           # run every examples/*.test.yaml against a live FSR
 make lint          # ruff over fsr_playbooks + tooling
+make ci            # the exact checks CI runs (lint, mypy ratchet, both test suites, actionlint) in a CI-built venv
+make hooks         # install a pre-push hook that runs `make ci` (git push --no-verify skips it)
 fsrpb --help       # the CLI (compile, validate, resolve, refresh, query the store)
 ```
 

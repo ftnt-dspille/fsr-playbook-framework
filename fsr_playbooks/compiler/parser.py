@@ -14,7 +14,9 @@ import yaml
 from .._yaml_hygiene import sanitize_yaml_text
 from .errors import CompileError, ErrorCode
 from .ir import Annotation, Collection, Playbook, Step
+from .readiness import parse_readiness
 from .resolver._constants import TRIGGER_TYPES
+from .settings import attach_settings, parse_settings
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -849,6 +851,11 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 for hk in ("inputs", "title", "description", "is_approval"):
                     if hk in s_raw:
                         args[hk] = s_raw[hk]
+            # A start step's `inputs:` (the Execute form of a record action) is
+            # reserved sugar like manual_input's, so hoist it too. Without this
+            # the parser drops it and the trigger ships with no input form.
+            if stype == "start" and "inputs" in s_raw:
+                args["inputs"] = s_raw["inputs"]
             if stype == "set_variable":
                 top_vars = s_raw.get("vars")
                 if isinstance(top_vars, dict):
@@ -1362,6 +1369,10 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             uuid=pb_uuid,
         ))
 
+    settings = parse_settings(doc.get("settings"), errors)
+    attach_settings(playbooks, settings, errors)
+    readiness = parse_readiness(doc.get("readiness"), playbooks, errors)
+
     if any(e.severity != "warning" for e in errors):
         return None, errors
 
@@ -1373,5 +1384,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
         target_mode=target_mode,
         tags=_parse_pb_tags(doc.get("tags")),
         exported_tags=_parse_exported_tags(doc.get("exported_tags"), errors),
+        settings=settings,
+        readiness=readiness,
         uuid=doc.get("uuid") if isinstance(doc.get("uuid"), str) else None,
     ), errors
