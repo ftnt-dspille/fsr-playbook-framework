@@ -21,6 +21,7 @@ def _examples(repo_root):
     "demo_for_each.yaml",
     "recipe_threat_feed.yaml",
     "recipe_data_ingestion.yaml",
+    "ip_reputation_check_virustotal.yaml",
 ])
 def test_example_compiles(repo_root, db_path, name):
     text = (repo_root / "examples" / name).read_text()

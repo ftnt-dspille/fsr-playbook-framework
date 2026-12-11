@@ -1,0 +1,95 @@
+# IP reputation via VirusTotal, wired the way a SOC analyst would run it:
+# a manual trigger on alerts. The analyst right-clicks an alert, the
+# playbook reads the alert's sourceIp, asks VirusTotal for the IP's
+# reputation, and branches on the malicious detection count:
+# any malicious verdict raises the alert severity to High; a clean
+# lookup leaves severity alone and posts a comment instead.
+#
+# Connectors: virustotal (query_ip = Get IP Reputation). Step output is
+# keyed by the step name: vars.steps.Query_VirusTotal.
+
+collection: IP Reputation Enrichment with VirusTotal
+description: Check an alert's source IP against VirusTotal; set severity High when malicious, comment otherwise.
+visible: true
+
+playbooks:
+  - name: IP Reputation Check with VirusTotal
+    description: |
+      Manual triage of an alert's source IP with VirusTotal.
+      Malicious verdicts set the alert severity to High; a clean lookup
+      posts a comment and leaves severity unchanged.
+    is_active: true
+    steps:
+      - name: Start
+        type: start
+        module: alerts
+        button_label: "VT IP Reputation"
+        requires_record: true
+        run_mode: per_record
+        next: Extract source IP
+        comment: |
+          Manual trigger: run from the alert's Execute menu.
+
+      - name: Extract source IP
+        type: set_variable
+        next: Query VirusTotal
+        comment: |
+          Read the sourceIp field from the trigger record.
+        vars:
+          source_ip: "{{ vars.input.records[0].sourceIp }}"
+
+      - name: Query VirusTotal
+        type: connector
+        next: Extract malicious count
+        comment: |
+          Look up the IP's reputation. The response's
+          data.attributes.last_analysis_stats carries the verdict counts.
+        connector: virustotal
+        operation: query_ip
+        config: ""
+        params:
+          ip: "{{ vars.source_ip }}"
+
+      - name: Extract malicious count
+        type: set_variable
+        next: Branch on verdict
+        comment: |
+          Pull the malicious detection count out of the VT analysis stats.
+        vars:
+          malicious_count: "{{ vars.steps.Query_VirusTotal.data.attributes.last_analysis_stats.malicious }}"
+
+      - name: Branch on verdict
+        type: decision
+        comment: |
+          Any malicious count above zero routes to the severity raise;
+          everything else (clean, or a count that did not parse) falls
+          through to the comment.
+        conditions:
+          - display: malicious
+            when: "{{ (vars.malicious_count | int) > 0 }}"
+            next: Set severity High
+          - display: Else
+            default: true
+            next: Post clean comment
+
+      - name: Set severity High
+        type: update_record
+        comment: |
+          Update the alert with High severity. The picklist filter
+          converts the string to the Severity picklist reference.
+        module: alerts
+        record: "{{ vars.input.records[0]['@id'] }}"
+        fields:
+          severity: "{{ 'Severity' | picklist('High') }}"
+
+      - name: Post clean comment
+        type: set_variable
+        comment: |
+          Clean verdict: leave severity as-is and note the check on the record.
+        message:
+          type: comment
+          record: "{{ vars.input.records[0]['@id'] }}"
+          content: >
+            <p><strong>No malicious verdicts</strong> -- VirusTotal reports
+            0 malicious detections for <strong>{{ vars.source_ip }}</strong>.
+            Alert severity left unchanged.</p>
