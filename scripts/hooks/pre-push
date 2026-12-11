@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# pre-push: run `make ci` before a push leaves this machine. Installed by
+# `make hooks` (scripts/install_hooks.sh). A hook that `make hooks` moved aside
+# (pre-push.previous, e.g. the pre-commit framework's) still runs after it.
+# `git push --no-verify` skips this, as it does every hook.
+root="$(git rev-parse --show-toplevel)"
+hooks="$(git rev-parse --git-path hooks)"
+input="$(cat)"
+if ! make -C "$root" ci; then
+  echo "pre-push: make ci failed, push aborted (git push --no-verify skips it)" >&2
+  exit 1
+fi
+if [ -x "$hooks/pre-push.previous" ]; then
+  printf '%s\n' "$input" | "$hooks/pre-push.previous" "$@" || exit $?
+fi

@@ -14,6 +14,19 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+# Pin every reference-DB lookup to the committed catalog (see test_ws4_library.py:
+# local state must not change what these tests resolve).
+PACKAGED_DB = REPO / "fsr_playbooks" / "_data" / "fsr_reference.db"
+
+
+@pytest.fixture(autouse=True)
+def _pin_packaged_reference_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    # find_recipe reads _shared.DB_PATH, captured at import time, so the env
+    # var alone is too late once another test module has imported it.
+    from fsr_playbooks.mcp_server import _shared
+
+    monkeypatch.setenv("FSRPB_DB", str(PACKAGED_DB))
+    monkeypatch.setattr(_shared, "DB_PATH", PACKAGED_DB)
 
 FLAGSHIP = {
     "canonical:phishing_triage": "phishing_email_triage.yaml",

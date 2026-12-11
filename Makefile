@@ -14,7 +14,7 @@
 #   - Python deps are managed by uv. `make sync` to install/update everything.
 #     The Makefile uses `uv run` so it always picks the project venv at .venv/.
 
-.PHONY: jinja-export jinja-probe jinja-docs jinja-verify backend frontend dev e2e tests tests-random playbook-tests verify lint clean help sync bootstrap preflight kill-ports chat-fast chat-drive chat-calibrate enhance-live release ci-watch corpus-gate corpus-gen corpus-triage matrix tool-gate agreement mypy mypy-gate typecheck typecheck-strict doctor db-restore wire-audit wire-census test-effect-probes
+.PHONY: ci hooks jinja-export jinja-probe jinja-docs jinja-verify backend frontend dev e2e tests tests-random playbook-tests verify lint clean help sync bootstrap preflight kill-ports chat-fast chat-drive chat-calibrate enhance-live release ci-watch corpus-gate corpus-gen corpus-triage matrix tool-gate agreement mypy mypy-gate typecheck typecheck-strict doctor db-restore wire-audit wire-census test-effect-probes
 
 PY        := uv run python
 FRONTEND_DIR := web/frontend
@@ -169,6 +169,12 @@ chat-calibrate: ## live: capability gate over every investigation fixture (costs
 # having; do not diff one against the other.
 enhance-live: ## live: enhance-DELIVERY gate -- drive every enhance_scenario, grade emit_enhancement_offer vs prose (SCENARIO=<name> RUNS=n CONFIG=name). Needs .env + deployed connector.
 	$(PY) tooling/evals/enhance_live.py $(if $(SCENARIO),--only $(SCENARIO),) $(if $(RUNS),--runs $(RUNS),) $(if $(CONFIG),--config $(CONFIG),)
+
+ci: ## run exactly what .github/workflows/ci.yml runs, in a fresh CI-equivalent venv (.venv-ci)
+	@scripts/ci_local.sh
+
+hooks: ## install the pre-push hook that runs `make ci` before every push
+	@scripts/install_hooks.sh
 
 lint: ## ruff lint (pyflakes F-rules) over fsr_playbooks + tooling
 	uv run ruff check fsr_playbooks/ tooling/
