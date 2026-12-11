@@ -6,7 +6,7 @@ an example value, and so on. The compiler validates the declaration and writes i
 onto the box. The Playbook Control Panel widget reads it there and checks each item.
 
 This page is the contract for anything that reads the readiness document from the
-box. It mirrors [SETTINGS_SCHEMA.md](SETTINGS_SCHEMA.md).
+box. To add a checklist to a collection, start with [READINESS_AUTHORING.md](READINESS_AUTHORING.md). It mirrors [SETTINGS_SCHEMA.md](SETTINGS_SCHEMA.md).
 
 ## Authoring
 
@@ -27,9 +27,9 @@ readiness:
     - {id: ad_lookup, kind: connector_action, connector: activedirectory,
        operation: global_search, params: {search_object: User},
        expect: ok, cost: slow, label: Directory lookup answers}
-    - {id: fgt_feed, kind: manual, label: FortiGate external connector points at the TAXII URL,
+    - {id: fgt_feed, kind: manual, group: FortiGate, label: FortiGate external connector points at the TAXII URL,
        help: "Security Fabric > External Connectors; the URL ends ?stix=2.1&limit=5000"}
-    - {id: fgt_policy, kind: manual, label: Deny policy uses the feed, after: fgt_feed}
+    - {id: fgt_policy, kind: manual, group: FortiGate, label: Deny policy uses the feed, after: fgt_feed}
 playbooks:
   - name: Block IOC
     steps:
@@ -60,7 +60,7 @@ playbooks:
 | `label` | check | required; non-empty display text |
 | `help` | check | optional help text |
 | `after` | check | optional id of another check that must come first; no cycles |
-| `fix` | check | optional: `link`, `{run: <playbook name>}` or `{url: "#/..."}` |
+| `fix` | check | optional: `link`, `{run: <playbook name>}` or `{url: "/modules/..."}` |
 | `cost` | check | optional: `fast` (default) or `slow` (the widget runs it after first paint) |
 | `group` | check | optional display group, such as a product name (`FortiGate`). The widget groups checks by it; left out, the widget picks one (the connector's product, or the box itself) |
 
@@ -93,7 +93,7 @@ declared `settings:` name, or a var of a Configuration step.
 - `id` must match `[a-z0-9_]+` and be unique.
 - `after` must name an existing check, and the `after` links must not form a cycle.
 - `fix` must be one of the three forms. `fix.run` must name a playbook in this
-  collection. `fix.url` must start with `#/`.
+  collection. `fix.url` must be an app path starting with `/` (`#/` is read the same way).
 - `cost`, when set, is `fast` or `slow`.
 - Values must be plain JSON (strings, numbers, booleans, lists, mappings). A YAML date
   or other non-JSON value is an error.
