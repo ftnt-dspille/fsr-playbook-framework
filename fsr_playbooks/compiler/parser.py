@@ -14,6 +14,7 @@ import yaml
 from .._yaml_hygiene import sanitize_yaml_text
 from .errors import CompileError, ErrorCode
 from .ir import Annotation, Collection, Playbook, Step
+from .readiness import parse_readiness
 from .resolver._constants import TRIGGER_TYPES
 from .settings import attach_settings, parse_settings
 
@@ -1370,6 +1371,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
 
     settings = parse_settings(doc.get("settings"), errors)
     attach_settings(playbooks, settings, errors)
+    readiness = parse_readiness(doc.get("readiness"), playbooks, errors)
 
     if any(e.severity != "warning" for e in errors):
         return None, errors
@@ -1383,5 +1385,6 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
         tags=_parse_pb_tags(doc.get("tags")),
         exported_tags=_parse_exported_tags(doc.get("exported_tags"), errors),
         settings=settings,
+        readiness=readiness,
         uuid=doc.get("uuid") if isinstance(doc.get("uuid"), str) else None,
     ), errors

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .ir import PRIORITY_LIST_NAME, Annotation, Collection, Playbook, Step
+from .readiness import READINESS_VAR, readiness_from_carriers, readiness_to_yaml
 from .resolver import SHORT_TYPE_TO_FSR
 from .settings import (
     SCHEMA_VAR,
@@ -275,6 +276,7 @@ def decompile_to_yaml(fsr_json: dict[str, Any], db_path: Path, *, layout: bool =
         "tags": list(ir.tags) or None,
         "exported_tags": list(ir.exported_tags) if ir.exported_tags is not None else None,
         "settings": [setting_to_yaml(s) for s in ir.settings] or None,
+        "readiness": readiness_to_yaml(ir.readiness) if ir.readiness is not None else None,
         "playbooks": playbooks,
     }
 
@@ -1330,6 +1332,16 @@ def decompile(fsr_json: dict[str, Any], db_path: Path) -> Collection:
                     carriers.append(st.arguments.pop(SCHEMA_VAR))
     settings = settings_from_carriers(carriers)
 
+    # Collection readiness: the `_readiness` carrier, same placement. Pop it off
+    # every Configuration step so it is not read back as a plain var.
+    readiness_carriers: list[Any] = []
+    for pb in playbooks:
+        for st in pb.steps:
+            if is_configuration_step(st) and isinstance(st.arguments, dict):
+                if READINESS_VAR in st.arguments:
+                    readiness_carriers.append(st.arguments.pop(READINESS_VAR))
+    readiness = readiness_from_carriers(readiness_carriers, playbooks)
+
     return Collection(
         name=coll.get("name", "") or "",
         description=coll.get("description", "") or "",
@@ -1339,6 +1351,7 @@ def decompile(fsr_json: dict[str, Any], db_path: Path) -> Collection:
         exported_tags=([str(t) for t in raw_exported if str(t).strip()]
                        if raw_exported else None),
         settings=settings,
+        readiness=readiness,
         # Round-trip: preserve original collection UUID.
         uuid=coll.get("uuid") or None,
     )
