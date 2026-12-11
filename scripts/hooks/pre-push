@@ -4,7 +4,7 @@
 # (pre-push.previous, e.g. the pre-commit framework's) still runs after it.
 # `git push --no-verify` skips this, as it does every hook.
 root="$(git rev-parse --show-toplevel)"
-hooks="$(git rev-parse --git-path hooks)"
+hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
 input="$(cat)"
 if ! make -C "$root" ci; then
   echo "pre-push: make ci failed, push aborted (git push --no-verify skips it)" >&2
