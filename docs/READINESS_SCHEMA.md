@@ -77,7 +77,7 @@ playbooks:
 | kind | required keys | optional keys | checks |
 |---|---|---|---|
 | `system_setting` | `setting`, `path`, `equals` | | the value at `path` of the named system setting equals `equals` |
-| `record_exists` | `module`, `where` | | at least one record of `module` matches the `where` mapping (non-empty) |
+| `record_exists` | `module` | `where`, `min` | at least `min` (default 1) records of `module` match the `where` mapping (non-empty when given; left out, every record counts) |
 | `setting_changed` | `setting`, `not` | | the value of `setting` is none of the values in `not` (a list, non-empty) |
 | `connector_action` | `connector`, `operation` | `params`, `expect` | a read-only operation returns ok (`expect` is always `ok`) |
 | `manual` | | | the operator ticks it; nothing is checked on the box |

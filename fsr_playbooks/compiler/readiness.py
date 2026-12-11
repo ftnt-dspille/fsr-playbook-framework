@@ -54,14 +54,14 @@ _TOP_KEYS = frozenset({"connectors", "checks"})
 _COMMON_KEYS = frozenset({"id", "kind", "label", "help", "after", "fix", "cost"})
 _KIND_FIELDS = {
     "system_setting": frozenset({"setting", "path", "equals"}),
-    "record_exists": frozenset({"module", "where"}),
+    "record_exists": frozenset({"module", "where", "min"}),
     "setting_changed": frozenset({"setting", "not"}),
     "connector_action": frozenset({"connector", "operation", "params", "expect"}),
     "manual": frozenset(),
 }
 _KIND_REQUIRED = {
     "system_setting": ("setting", "path", "equals"),
-    "record_exists": ("module", "where"),
+    "record_exists": ("module",),
     "setting_changed": ("setting", "not"),
     "connector_action": ("connector", "operation"),
     "manual": (),
@@ -224,6 +224,13 @@ def _parse_check(i: int, item: Any, pb_names: set[str], cfg_vars: set[str],
                                    f"{path}.where"))
                 ok = False
             out["where"] = item["where"]
+        if "min" in item:
+            m = item["min"]
+            if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+                errors.append(_err(f"check {cid!r}: min must be a whole number of 1 or more",
+                                   f"{path}.min"))
+                ok = False
+            out["min"] = m
     elif kind == "setting_changed":
         setting = item.get("setting")
         if "setting" in item:
