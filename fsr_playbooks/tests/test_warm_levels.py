@@ -212,7 +212,7 @@ def test_a_full_catalog_rewarms_after_a_publish(tmp_path, box, monkeypatch):
     for coll, total in warmup._live_counts(box).items():
         warmup._catalog_meta.set_(conn, f"count:{coll}", str(total))
     warmup._catalog_meta.set_(conn, "configs_fingerprint",
-                              warmup.configs_fingerprint(warmup.fetch_all_connector_configs(box)[0]))
+                              warmup.configs_fingerprint(*warmup.fetch_all_connector_configs(box)))
     conn.commit()
     conn.close()
     box.reset()
@@ -263,3 +263,18 @@ def test_a_full_check_inside_the_recheck_window_makes_no_calls(tmp_path, box):
     box.reset()
     warmup.box_catalog(box, tmp_path)
     assert box.calls == []
+
+
+def test_an_agent_recreated_under_the_same_name_gets_its_new_id(tmp_path, box, monkeypatch):
+    """A rebuilt agent keeps its name but gets a new agentId and no configurations yet;
+    the configs alone do not change, so the agents must be part of the freshness key."""
+    path = warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert ("branch-agent", tw.AGENT_ID) in _rows(path, "SELECT name, agent_id FROM agents")
+    monkeypatch.setenv("FSRPB_WARM_RECHECK", "0")
+    box._get_routes["/api/3/agents"] = {"hydra:member": [{"name": "branch-agent", "agentId": "new-agent-id"}]}
+    warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert ("branch-agent", "new-agent-id") in _rows(path, "SELECT name, agent_id FROM agents")
+    # The plain (no playbook) freshness check sees it too.
+    box._get_routes["/api/3/agents"] = {"hydra:member": [{"name": "branch-agent", "agentId": "third-id"}]}
+    warmup.box_catalog(box, tmp_path)
+    assert ("branch-agent", "third-id") in _rows(path, "SELECT name, agent_id FROM agents")

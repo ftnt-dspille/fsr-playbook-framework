@@ -914,14 +914,25 @@ def _publish_time(r) -> str | None:
     return str(v) if v is not None else None
 
 
-def configs_fingerprint(members: list[dict]) -> str:
-    """A stable hash of (connector, agent, config name, config id) -- the freshness key."""
+def configs_fingerprint(members: list[dict], agents: dict[str, str] | None = None,
+                        self_id: str | None = None) -> str:
+    """A stable hash of (connector, agent, config name, config id) and of the agents
+    (name -> agentId, plus the hub's own id) -- the freshness key.
+
+    The agents are part of the key: an agent deleted and recreated under the same name
+    gets a new agentId but has no configurations yet, so the configs alone would not
+    change and ``agent: <name>`` would keep compiling to the dead id.
+    """
     import hashlib
     items = sorted(
         (m.get("name") or "", m.get("_agent_id") or "", c.get("name") or "", c.get("config_id") or "")
         for m in members for c in (m.get("configuration") or [])
     )
-    return hashlib.sha256(json.dumps(items).encode()).hexdigest()[:16]
+    key: list = [items]
+    if agents is not None or self_id is not None:
+        key.append(sorted((agents or {}).items()))
+        key.append(self_id or "")
+    return hashlib.sha256(json.dumps(key if len(key) > 1 else items).encode()).hexdigest()[:16]
 
 
 # ----------------------- concurrency and the connector definition cache -----------------------
@@ -1305,7 +1316,7 @@ def _warm_in_transaction(
         members, agents, self_id = configs_res
         write_connector_configs(conn, members)
         write_agents(conn, agents, self_id)
-        _catalog_meta.set_(conn, "configs_fingerprint", configs_fingerprint(members))
+        _catalog_meta.set_(conn, "configs_fingerprint", configs_fingerprint(members, agents, self_id))
 
     identity = stamp_provenance(conn, client, instance_label=instance_label)
     record_warm_markers(conn, etags)
@@ -1597,7 +1608,7 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
             report["errors"].append(f"connector_configs: {cfg!r}")
         else:
             cmembers, agents, self_id = cfg
-            fp = configs_fingerprint(cmembers)
+            fp = configs_fingerprint(cmembers, agents, self_id)
             if first or fp != meta.get("configs_fingerprint") or not have("box", "configs"):
                 write_connector_configs(conn, cmembers)
                 write_agents(conn, agents, self_id)
@@ -1690,10 +1701,10 @@ def box_catalog(
         if status == "ok" and is_full and recent:
             return path
         got = _parallel({"counts": lambda: _live_counts(client),
-                         "configs": lambda: fetch_all_connector_configs(client)[0],
+                         "configs": lambda: fetch_all_connector_configs(client),
                          "publish": lambda: client.get("/api/publish/error")})
         live = got["counts"] if isinstance(got["counts"], dict) else {c: None for c in _FRESHNESS_COLLECTIONS}
-        live_fp = configs_fingerprint(got["configs"]) if isinstance(got["configs"], list) else None
+        live_fp = configs_fingerprint(*got["configs"]) if isinstance(got["configs"], tuple) else None
         if status == "ok" and is_full and all(
                 live[c] is not None and str(live[c]) == recorded[c] for c in _FRESHNESS_COLLECTIONS) \
                 and (live_fp is None or live_fp == recorded_fp) \
