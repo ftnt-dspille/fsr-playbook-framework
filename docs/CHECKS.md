@@ -34,7 +34,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 - **1. Autofix** (2 sites): Mechanical YAML foot-gun fixes before parsing (pipeline.compile_yaml).
 - **2. Parse** (99 sites): YAML to IR (parser.parse_yaml); readiness block parsing.
 - **3. Normalize** (1 sites): Step bracket refs coerced to dotted form (step_bracket_refs).
-- **4. Lint** (23 sites): Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, picklist names, Jinja traps.
+- **4. Lint** (26 sites): Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, picklist names, Jinja traps.
 - **5. Resolve** (177 sites): Resolver and typed args: catalog lookups, auto-rewrites, instance guard.
 - **6. Argument and corpus validation** (6 sites): ArgValidator and CorpusValidator against the catalog.
 - **7. Connector output rewrite** (3 sites): Warn-and-fix rewrite of connector output refs (connector_output_refs).
@@ -55,7 +55,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 1. Autofix | 2 | 0 | 2 | 0 | 0 | 0 |
 | 2. Parse | 99 | 88 | 11 | 0 | 0 | 0 |
 | 3. Normalize | 1 | 0 | 1 | 0 | 0 | 0 |
-| 4. Lint | 23 | 2 | 13 | 4 | 4 | 0 |
+| 4. Lint | 26 | 4 | 14 | 4 | 4 | 0 |
 | 5. Resolve | 177 | 123 | 47 | 4 | 3 | 0 |
 | 6. Argument and corpus validation | 6 | 3 | 3 | 0 | 0 | 0 |
 | 7. Connector output rewrite | 3 | 0 | 3 | 0 | 0 | 0 |
@@ -67,7 +67,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 13. Publish gate | 4 | 4 | 0 | 0 | 0 | 0 |
 | 14. MCP compile tools | 0 | 0 | 0 | 0 | 0 | 0 |
 | 15. Off the compile path | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Total** | **393** | | | | | **4** |
+| **Total** | **396** | | | | | **4** |
 
 ## 0. Entry
 
@@ -206,12 +206,15 @@ Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, pi
 
 | Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Landed |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `compiler/jinja_traps.py::_check_methods` | 127 | `bad_value` (BAD_VALUE) | -- | error|warning | value | catalog-db | Jinja reference … in step …: '.…' resolves to the dict METHOD, not a key named … (Jinja tries attributes before items) -- it renders as '<built-in method …>' and a loop … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_default_none` | 161 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: `\| default(...) \| …` -- default() only replaces an UNDEFINED value; a field that is present but null stays None and `…` fails at run time (live: "object of type … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 206 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to field … -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 230 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | code_snippet … inlines the whole output of step … into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 247 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to a record field -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 257 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_methods` | 141 | `bad_value` (BAD_VALUE) | -- | error|warning | value | catalog-db | Jinja reference … in step …: '.…' resolves to the dict METHOD, not a key named … (Jinja tries attributes before items) -- it renders as '<built-in method …>' and a loop … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_default_none` | 175 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: `\| default(...) \| …` -- default() only replaces an UNDEFINED value; a field that is present but null stays None and `…` fails at run time (live: "object of type … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 220 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to field … -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 244 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | code_snippet … inlines the whole output of step … into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 261 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to a record field -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 271 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_for_each_findings` | 341 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … for_each reads vars.…, which is set to the literal … -- not a list. FortiSOAR fails the step at run time with "CS-WF-3: Invalid format of value for for_each loop"… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_numeric_filter_findings` | 386 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … applies `\| …` to text that is not a number -- Jinja returns 0 silently, so the field stores 0 and the run finishes green (live on 8.0.1: n=[0] for 'abc') | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_result_key_findings` | 435 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step … reads … -- … is not a key measured on …:… (keys here: …); did you mean …? A missing key renders empty at run time | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_scan_norway` | 101 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | display value … is parsed as a YAML 1.1 boolean; the route label will not match at runtime. Quote it. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_check_step_id_uuid` | 136 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step id … is a UUID; FSR step ids should be short slugs you can reference from `next:` and `branches:` (the compiler generates real UUIDs at emit time) | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_check_doubled_iri.walk` | 162 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | … puts /api/3/<module>/ in front of an @id, which is already a full IRI -- it renders /api/3/<module>//api/3/... and the call fails with 'No route found' | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
@@ -443,10 +446,10 @@ Graph, Jinja paths, undefined vars, reserved names (validator.validate).
 
 | Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Landed |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `compiler/jinja_checks.py::check_jinja` | 191 | `jinja_syntax_error` [issue-dict] | -- | error | jinja | catalog-db | Jinja template at … won't parse…: … | A Jinja template that does not parse fails when FSR renders it. | code-only | main |
-| `compiler/jinja_checks.py::_check_filter_names` | 274 | `unknown_jinja_filter` [issue-dict] | -- | dynamic | jinja | catalog-db | Jinja … … at … is not in the local catalog (jinja2 built-ins + FSR + Ansible) -- it may still be valid on the target system.… | A filter name FSR does not have fails at render time. | code-only | main |
-| `compiler/jinja_checks.py::to_compile_errors` | 309 | `jinja_syntax_error` (JINJA_SYNTAX_ERROR) via `_CODE_TO_ENUM` | -- | dynamic | jinja | offline | <expr> | A Jinja template that does not parse fails when FSR renders it. | code-only | main |
-| `compiler/jinja_checks.py::to_compile_errors` | 309 | `unknown_jinja_filter` (UNKNOWN_JINJA_FILTER) via `_CODE_TO_ENUM` | -- | dynamic | jinja | offline | <expr> | A filter name FSR does not have fails at render time. | code-only | main |
+| `compiler/jinja_checks.py::check_jinja` | 194 | `jinja_syntax_error` [issue-dict] | -- | error | jinja | catalog-db | Jinja template at … won't parse…: … | A Jinja template that does not parse fails when FSR renders it. | code-only | main |
+| `compiler/jinja_checks.py::_check_filter_names` | 277 | `unknown_jinja_filter` [issue-dict] | -- | dynamic | jinja | catalog-db | Jinja … … at … is not in the local catalog (jinja2 built-ins + FSR + Ansible) -- it may still be valid on the target system.… | A filter name FSR does not have fails at render time. | code-only | main |
+| `compiler/jinja_checks.py::to_compile_errors` | 312 | `jinja_syntax_error` (JINJA_SYNTAX_ERROR) via `_CODE_TO_ENUM` | -- | dynamic | jinja | offline | <expr> | A Jinja template that does not parse fails when FSR renders it. | code-only | main |
+| `compiler/jinja_checks.py::to_compile_errors` | 312 | `unknown_jinja_filter` (UNKNOWN_JINJA_FILTER) via `_CODE_TO_ENUM` | -- | dynamic | jinja | offline | <expr> | A filter name FSR does not have fails at render time. | code-only | main |
 | `compiler/validator.py::_check_jinja_paths` | 315 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | Jinja reference vars.steps[…] in step …: no step with jinja-key … in this playbook | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/validator.py::_check_jinja_paths` | 333 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | Jinja reference vars.steps.…… in step …: no step with jinja-key … in this playbook | A literal value the target step or box will reject (see the check sub-tag). | message-asserted | main |
 | `compiler/validator.py::_check_jinja_paths` | 359 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … (…) is unreachable -- no step's next/branches point to it, so its reference to vars.steps.… can never bind. Point the preceding step's next: (or a branch target) … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
@@ -575,7 +578,7 @@ Compiler modules not reached from compile or verify (see the Importers column).
 
 | Member | Value | Emission sites | In a disable group |
 |---|---|---|---|
-| `BAD_VALUE` | `bad_value` | 265 | value |
+| `BAD_VALUE` | `bad_value` | 268 | value |
 | `BAD_VAR_REFERENCE` | `bad_var_reference` | 1 | -- |
 | `CONNECTOR_CONFIG_MISSING` | `connector_config_missing` | 1 | connector |
 | `CONNECTOR_CONFIG_NO_DEFAULT` | `connector_config_no_default` | 1 | connector |
@@ -770,9 +773,9 @@ probe, publish or run). A row with a live engine is a live call.
 
 | Site | Line | Call | Engine | Runs in | What it compares the result to |
 |---|---|---|---|---|---|
-| `compiler/jinja_checks.py::<module>` | 59 | `Environment` | local Jinja2 (no sandbox) | 8. Validate | No render. Parses each template (syntax) and checks filter and test names against the packaged registry. |
+| `compiler/jinja_checks.py::<module>` | 61 | `Environment` | local Jinja2 (no sandbox) | 8. Validate | No render. Parses each template (syntax) and checks filter and test names against the packaged registry. |
 | `compiler/jinja_render.py::<module>` | 23 | `Environment` | local Jinja2 (no sandbox) | 9. Reference lint | No render. AST scan of bare names; flags names not in Jinja builtins, FSR globals or locals. |
-| `compiler/jinja_traps.py::<module>` | 57 | `Environment` | local Jinja2 (no sandbox) | 4. Lint | No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run. |
+| `compiler/jinja_traps.py::<module>` | 71 | `Environment` | local Jinja2 (no sandbox) | 4. Lint | No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run. |
 | `compiler/jinja_typing.py::filter_chains` | 278 | `Environment` | local Jinja2 (no sandbox) | 5. Resolve | No render. Parses an expression to infer the terminal type of a filter chain. |
 | `compiler/local_render.py::_env` | 170 | `SandboxedEnvironment` | local Jinja2 sandbox | 11. Verify (MCP gate) | Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty. |
 | `compiler/local_render.py::render` | 206 | `render` | local Jinja2 template | 11. Verify (MCP gate) | Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty. |
@@ -914,7 +917,7 @@ are MCP tools of the FortiSOAR server, not of this repository, so they are not l
 | `compiler/skill_verify.py` | 4 | 0 | catalog-db, offline | 5 | Skill wiring verification: renders each wired ref and checks it resolves before push. |
 | `mcp_server/tools_verify.py` | 33 | 8 | box-warmed catalog, catalog-db, live call, offline | 12 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
 | `mcp_server/tools_execution.py` | 59 | 1 | box-warmed catalog, catalog-db, live call, offline | 20 | Publish and live checks: live op validation, connector healthcheck, prewrite gate. Operation failures are not listed as checks. |
-| `compiler/parser.py` | 12 | 63 | box-warmed catalog, catalog-db, offline | 27 | YAML autofixes (mechanical foot-gun repairs, each reported as a warning), applied before the parse. |
+| `compiler/parser.py` | 12 | 63 | box-warmed catalog, catalog-db, offline | 28 | YAML autofixes (mechanical foot-gun repairs, each reported as a warning), applied before the parse. |
 
 ## Scope
 
