@@ -159,9 +159,10 @@ def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileErro
                      f"`{f.name}` fails at run time (live: \"object of type 'NoneType' has no "
                      f"len()\")"),
             path=path,
-            suggestion="pass the boolean flag so null is replaced too: | default('', true)",
-            # Advisory, not an error: the corpus has 279 working uses where the field is always
-            # present, so this stays a warning (proven-slips row 02).
+            suggestion=("compile adds the flag (default_null_refs); fix the source too so null is "
+                        "replaced: | default('', true)"),
+            # Warning: compile rewrites the one-argument form to default(x, true), so the shipped
+            # playbook is safe; the source still is not (proven-slips row 02).
             severity="warning",
         ))
     return out

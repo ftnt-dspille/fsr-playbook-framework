@@ -30,7 +30,7 @@ A compile (`compile_yaml`) runs the stages in order and stops at the first block
 group. Warnings from earlier stages are kept. `verify_playbook` runs the compile, then the typed
 walk, then the per-step schema checks, then the optional live probe, and returns one punch list.
 
-- **0. Entry** (2 sites): compile_yaml entry: the install self-check that refuses a half-overwritten install (pipeline.py).
+- **0. Entry** (3 sites): compile_yaml entry: the install self-check that refuses a half-overwritten install (pipeline.py).
 - **1. Autofix** (2 sites): Mechanical YAML foot-gun fixes before parsing (pipeline.compile_yaml).
 - **2. Parse** (99 sites): YAML to IR (parser.parse_yaml); readiness block parsing.
 - **3. Normalize** (1 sites): Step bracket refs coerced to dotted form (step_bracket_refs).
@@ -51,7 +51,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 
 | Stage | Sites | Error | Warning | Error or warning | Dynamic | Not tested (`none`) |
 |---|---|---|---|---|---|---|
-| 0. Entry | 2 | 1 | 1 | 0 | 0 | 0 |
+| 0. Entry | 3 | 1 | 2 | 0 | 0 | 0 |
 | 1. Autofix | 2 | 0 | 2 | 0 | 0 | 0 |
 | 2. Parse | 99 | 88 | 11 | 0 | 0 | 0 |
 | 3. Normalize | 1 | 0 | 1 | 0 | 0 | 0 |
@@ -67,7 +67,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 13. Publish gate | 4 | 4 | 0 | 0 | 0 | 0 |
 | 14. MCP compile tools | 0 | 0 | 0 | 0 | 0 | 0 |
 | 15. Off the compile path | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Total** | **394** | | | | | **4** |
+| **Total** | **395** | | | | | **4** |
 
 ## 0. Entry
 
@@ -75,8 +75,9 @@ compile_yaml entry: the install self-check that refuses a half-overwritten insta
 
 | Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Landed |
 |---|---|---|---|---|---|---|---|---|---|---|
+| `compiler/default_null_refs.py::_rewrite_block._sub` | 44 | `bad_value` (BAD_VALUE) | -- | warning | value | offline | rewrote `…` -> `…` before `\| …`: default() alone replaces only an undefined value, so a field that is present but null stays None and `…` fails at run time (live: "objec… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/dict_method_refs.py::_rewrite_block._sub` | 52 | `bad_value` (BAD_VALUE) | -- | warning | value | offline | rewrote `…` -> `…`: '.…' with no call resolves to the dict METHOD (Jinja tries attributes before keys), so it renders '<built-in method …>' or fails when iterated; the c… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/pipeline.py::compile_yaml` | 135 | `internal` (INTERNAL) | -- | error | structure | catalog-db | <self_check_problem> | The compiler install is broken or a check raised. The verdict cannot be trusted. | code-only | main |
+| `compiler/pipeline.py::compile_yaml` | 136 | `internal` (INTERNAL) | -- | error | structure | catalog-db | <self_check_problem> | The compiler install is broken or a check raised. The verdict cannot be trusted. | code-only | main |
 
 ## 1. Autofix
 
@@ -209,10 +210,10 @@ Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, pi
 |---|---|---|---|---|---|---|---|---|---|---|
 | `compiler/jinja_traps.py::_check_methods` | 121 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | Jinja reference … in step …: '.…' resolves to the dict METHOD, not a key named … (Jinja tries attributes before items) -- it renders as '<built-in method …>' and a loop … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/jinja_traps.py::_check_default_none` | 156 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: `\| default(...) \| …` -- default() only replaces an UNDEFINED value; a field that is present but null stays None and `…` fails at run time (live: "object of type … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 201 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to field … -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 225 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | code_snippet … inlines the whole output of step … into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 242 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to a record field -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 252 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 202 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to field … -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 226 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | code_snippet … inlines the whole output of step … into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 243 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to a record field -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 253 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_scan_norway` | 101 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | display value … is parsed as a YAML 1.1 boolean; the route label will not match at runtime. Quote it. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_check_step_id_uuid` | 136 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step id … is a UUID; FSR step ids should be short slugs you can reference from `next:` and `branches:` (the compiler generates real UUIDs at emit time) | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_check_doubled_iri.walk` | 162 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | … puts /api/3/<module>/ in front of an @id, which is already a full IRI -- it renders /api/3/<module>//api/3/... and the call fails with 'No route found' | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
@@ -576,7 +577,7 @@ Compiler modules not reached from compile or verify (see the Importers column).
 
 | Member | Value | Emission sites | In a disable group |
 |---|---|---|---|
-| `BAD_VALUE` | `bad_value` | 266 | value |
+| `BAD_VALUE` | `bad_value` | 267 | value |
 | `BAD_VAR_REFERENCE` | `bad_var_reference` | 1 | -- |
 | `CONNECTOR_CONFIG_MISSING` | `connector_config_missing` | 1 | connector |
 | `CONNECTOR_CONFIG_NO_DEFAULT` | `connector_config_no_default` | 1 | connector |
