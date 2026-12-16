@@ -109,7 +109,10 @@ def _load_known() -> tuple[frozenset[str], frozenset[str]]:
         with sqlite3.connect(str(PACKAGED_SLIM_DB)) as conn:
             rows = conn.execute("SELECT name FROM jinja_macros").fetchall()
             trows = conn.execute("SELECT name FROM jinja_tests").fetchall()
+            # Every filter name the box rendered in the probe table (proven-slips row 12).
+            prows = conn.execute("SELECT DISTINCT filter_name FROM jinja_filter_probes").fetchall()
         filters.update(r[0] for r in rows if r[0])
+        filters.update(r[0] for r in prows if r[0])
         tests.update(r[0] for r in trows if r[0])
     except Exception:  # noqa: BLE001 -- DB is optional; fall back to JSON
         pass
@@ -249,15 +252,25 @@ def _check_filter_names(ast: nodes.Node, step_id: str, path: str,
                   "re-harvest the reference DB if this is a newer FSR version")
             severity = "error"
         else:
-            message = (f"Jinja {kind} {name!r} at {loc} is not in the local "
-                       f"catalog (jinja2 built-ins + FSR + Ansible) -- it may "
-                       f"still be valid on the target system.{did}")
-            suggestion = (f"if {name!r} was a typo, replace with {sug!r}; "
-                          f"if it is a real {kind}, keep it -- this is advisory"
-                          if sug else
-                          f"advisory only -- verify the {kind} name; do not "
-                          f"rewrite a working template to silence this")
-            severity = "warning"
+            if kind == "filter":
+                # Not a builtin, not an FSR/Ansible filter, not in the probed filter table:
+                # the render fails with "No filter named 'x'" (proven-slips row 12).
+                message = (f"Jinja filter {name!r} at {loc} is in none of the known sets (jinja2 "
+                           f"built-ins, FSR, Ansible, the probed filter table) -- the render "
+                           f"fails with \"No filter named {name!r}\".{did}")
+                suggestion = (f"replace with {sug!r}" if sug else
+                              f"no filter named {name!r} exists; fix the spelling or remove it")
+            else:
+                message = (f"Jinja {kind} {name!r} at {loc} is not in the local "
+                           f"catalog (jinja2 built-ins + FSR + Ansible) -- it may "
+                           f"still be valid on the target system.{did}")
+                suggestion = (f"if {name!r} was a typo, replace with {sug!r}; "
+                              f"if it is a real {kind}, keep it -- this is advisory"
+                              if sug else
+                              f"advisory only -- verify the {kind} name; do not "
+                              f"rewrite a working template to silence this")
+            # A filter in none of the known sets fails at render (row 12). Tests stay advisory.
+            severity = "error" if kind == "filter" else "warning"
         out.append({
             "code": "unknown_jinja_filter",
             "message": message,

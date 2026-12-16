@@ -526,17 +526,21 @@ def _per_step_schema_checks(coll, *, live_probe: bool = False) -> list[dict[str,
                 # Required-field completeness is creation-only (update is a
                 # partial patch -- an absent required field is legal).
                 if isinstance(module, str) and module:
-                    # Unknown-field check applies to create + update (a bogus
-                    # key is wrong either way); warning severity.
+                    # The friendly parse stores record fields under `fields`; the wire/IR uses
+                    # `resource`. Read either, or these checks never see the keys (proven live:
+                    # a missing required field and an unknown field both passed verify).
+                    resource = a.get("resource", a.get("fields"))
+                    # Unknown-field check applies to create + update (a bogus key is wrong
+                    # either way). Error on a box-read catalog, warning on a generic one.
                     fixes.extend(check_unknown_record_fields(
-                        module=module, resource=a.get("resource"),
+                        module=module, resource=resource,
                         known_fields=_module_field_names(module),
                         step_id=s.id, path=spath,
                         strict=module_schema.catalog_is_instance(_db()),
                     ))
                     if t != "update_record":
                         fixes.extend(check_required_record_fields(
-                            module=module, resource=a.get("resource"),
+                            module=module, resource=resource,
                             required_fields=_module_required_fields(module),
                             step_id=s.id, path=spath,
                         ))

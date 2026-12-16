@@ -190,11 +190,10 @@ playbooks:
 '''
 
 
-def test_unknown_filter_is_warning_not_blocking():
+def test_unknown_filter_typo_is_error_not_advisory():
     errs = _errs(_UNKNOWN_FILTER)
     hits = [e for e in errs if e.code.value == "unknown_jinja_filter"]
-    assert hits and all(e.severity == "warning" for e in hits)
-    assert not [e for e in errs if e.severity == "error"]
+    assert hits and all(e.severity == "error" for e in hits)
 
 
 # ---- #2 undefined vars.<name> ---------------------------------------------

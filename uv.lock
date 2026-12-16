@@ -1005,6 +1005,7 @@ requires-dist = [
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4.0.0" },
     { name = "pillow", marker = "extra == 'icons'", specifier = ">=10" },
     { name = "pillow", marker = "extra == 'test'", specifier = ">=10" },
+    { name = "playwright", marker = "extra == 'tune'", specifier = ">=1.40" },
     { name = "pydantic", specifier = ">=2.1" },
     { name = "pytest", marker = "extra == 'test'" },
     { name = "pytest-cov", marker = "extra == 'test'" },
@@ -1019,7 +1020,7 @@ requires-dist = [
     { name = "tomli", marker = "python_full_version < '3.11' and extra == 'test'" },
     { name = "types-pyyaml", marker = "extra == 'typecheck'" },
 ]
-provides-extras = ["docs", "icons", "mcp", "playbooks", "test", "typecheck"]
+provides-extras = ["docs", "icons", "mcp", "playbooks", "test", "tune", "typecheck"]
 
 [package.metadata.requires-dev]
 dev = [

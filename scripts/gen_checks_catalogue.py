@@ -1325,6 +1325,7 @@ RENDER_NOTES: dict[str, str] = {
     "compiler/jinja_checks.py": "No render. Parses each template (syntax) and checks filter and test names against the packaged registry.",
     "compiler/validator.py": "No render. Parses templates to read the vars.* paths they reference (for the route and undefined-name checks).",
     "compiler/jinja_typing.py": "No render. Parses an expression to infer the terminal type of a filter chain.",
+    "compiler/jinja_traps.py": "No render. Parses each template to find runtime traps (dict methods on step outputs, default() without the null flag, date writes).",
     "compiler/render_paths.py": "No render. Extracts the vars.* paths each step consumes. TemplateSyntaxError is swallowed here, so jinja_checks reports it.",
     "compiler/local_render.py": "Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty.",
     "compiler/skill_verify.py": "Renders each wired reference in a StrictUndefined sandbox against captured outputs. An undefined ref fails the wire.",
