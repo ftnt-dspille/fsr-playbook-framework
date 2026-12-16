@@ -369,9 +369,17 @@ def write_tags(conn: sqlite3.Connection, rows: list[tuple[str, str]]) -> None:
     )
 
 
+def teams_fingerprint(rows: list[tuple[str, str]]) -> str:
+    """A stable hash of the teams' (name, IRI) pairs. A team deleted and recreated under the
+    same name gets a new IRI; the tag count does not move, so only this sees it."""
+    import hashlib
+    return hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()[:16]
+
+
 def write_teams(conn: sqlite3.Connection, rows: list[tuple[str, str]]) -> None:
     conn.execute("DELETE FROM teams")
     conn.executemany("INSERT OR REPLACE INTO teams (name, iri) VALUES (?, ?)", rows)
+    _catalog_meta.set_(conn, "teams_fingerprint", teams_fingerprint(rows))
     record_verification(
         conn, kind="api_endpoint", key="GET /api/3/teams",
         method="live_api_get", status="tested_pass",
@@ -1522,7 +1530,11 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
         probes["publish"] = lambda: client.get("/api/publish/error")
         probes["listing"] = lambda: client.get(CONNECTORS_URL, params=INSTALLED_LIST_PARAMS)
         probes["configs"] = lambda: fetch_all_connector_configs(client)
+        probes["teams"] = lambda: _get(client, TEAMS_URL).json()
         got = _parallel(probes)
+        live_teams = got["teams"] if isinstance(got["teams"], dict) else None
+        teams_moved = live_teams is not None and teams_fingerprint(
+            _team_rows(live_teams.get("hydra:member") or [])) != meta.get("teams_fingerprint")
 
         changed = {c for c in COUNT_COLLECTIONS
                    if _total(got[f"count:{c}"]) is not None
@@ -1547,7 +1559,7 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
         conn_todo = [summaries[c] for c in sorted(needs.connectors)
                      if c in summaries and installed.get(c) != summaries[c]["version"]]
         mod_todo = sorted(m for m in needs.modules if modules_stale or not have("module", m))
-        tags_todo = first or "tags" in changed or not have("box", "tags")
+        tags_todo = first or "tags" in changed or teams_moved or not have("box", "tags")
 
         stage1: dict[str, Callable[[], Any]] = {}
         if mod_todo:
@@ -1556,7 +1568,8 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
             stage1["connectors"] = lambda: fetch_connector_details(client, conn_todo)
         if tags_todo:
             stage1["tags"] = lambda: _get(client, TAGS_URL).json()
-            stage1["teams"] = lambda: _get(client, TEAMS_URL).json()
+            stage1["teams"] = (lambda: live_teams) if live_teams is not None \
+                else (lambda: _get(client, TEAMS_URL).json())
         s1 = _parallel(stage1)
 
         mods_res = s1.get("modules")
@@ -1573,8 +1586,9 @@ def warm_for_playbook(client, path: Path, playbook: str, *,
             bound.update(r[0] for r in conn.execute(
                 "SELECT DISTINCT picklist_name FROM module_fields WHERE module_name = ? "
                 "AND picklist_name IS NOT NULL", (mod,)))
-        pl_todo = sorted(n for n in bound if picklists_stale or not have("picklist", n)
-                         or any(m.get("type") for m in members))
+        # Every bound picklist is re-read on a check (one filtered request): the counts miss a value
+        # deleted and recreated under the same name, which gets a new IRI.
+        pl_todo = sorted(bound)
         picklist_lists: dict[str, list[str]] = {}
         if pl_todo:
             try:
@@ -1689,6 +1703,7 @@ def box_catalog(
             status, _, _ = _catalog_meta.check_instance(conn, client.base_url)
             recorded = {c: _catalog_meta.get(conn, f"count:{c}") for c in _FRESHNESS_COLLECTIONS}
             recorded_fp = _catalog_meta.get(conn, "configs_fingerprint")
+            recorded_teams_fp = _catalog_meta.get(conn, "teams_fingerprint")
             is_full = _catalog_meta.get(conn, "scope:full") is not None or recorded_fp is not None
             probed = _catalog_meta.get(conn, "probed_at")
             recorded_publish = _catalog_meta.get(conn, "last_publish_time")
@@ -1705,9 +1720,15 @@ def box_catalog(
                          "publish": lambda: client.get("/api/publish/error")})
         live = got["counts"] if isinstance(got["counts"], dict) else {c: None for c in _FRESHNESS_COLLECTIONS}
         live_fp = configs_fingerprint(*got["configs"]) if isinstance(got["configs"], tuple) else None
+        try:
+            teams_body = _get(client, TEAMS_URL).json()
+            live_teams_fp = teams_fingerprint(_team_rows(teams_body.get("hydra:member") or []))
+        except Exception:  # noqa: BLE001 - a failed probe only means "not compared"
+            live_teams_fp = None
         if status == "ok" and is_full and all(
                 live[c] is not None and str(live[c]) == recorded[c] for c in _FRESHNESS_COLLECTIONS) \
                 and (live_fp is None or live_fp == recorded_fp) \
+                and (live_teams_fp is None or recorded_teams_fp is None or live_teams_fp == recorded_teams_fp) \
                 and _publish_time(got["publish"]) in (None, recorded_publish):
             _stamp_probed(path)
             return path

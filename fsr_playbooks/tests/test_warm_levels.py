@@ -153,7 +153,9 @@ def test_after_the_window_an_unchanged_box_costs_only_the_cheap_checks(tmp_path,
     monkeypatch.setenv("FSRPB_WARM_RECHECK", "0")
     box.reset()
     warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
-    assert [r for r in box.data_reads if r[0] in ("staging_model_metadatas", "picklist_names")] == []
+    assert [r for r in box.data_reads if r[0] == "staging_model_metadatas"] == []
+    # The picklists the playbook binds are re-read in one filtered request (a recreated value).
+    assert [r for r in box.data_reads if r[0] == "picklist_names"] == [("picklist_names", "AlertStatus")]
     assert "/api/integration/connectors/{name}/{version}/" not in box.calls
 
 
@@ -278,3 +280,31 @@ def test_an_agent_recreated_under_the_same_name_gets_its_new_id(tmp_path, box, m
     box._get_routes["/api/3/agents"] = {"hydra:member": [{"name": "branch-agent", "agentId": "third-id"}]}
     warmup.box_catalog(box, tmp_path)
     assert ("branch-agent", "third-id") in _rows(path, "SELECT name, agent_id FROM agents")
+
+
+def test_a_team_recreated_under_the_same_name_gets_its_new_iri(tmp_path, box, monkeypatch):
+    """A recreated team keeps its name but gets a new IRI; the tag count does not move."""
+    path = warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert ("SOC", "/api/3/teams/t1") in _rows(path, "SELECT name, iri FROM teams")
+    monkeypatch.setenv("FSRPB_WARM_RECHECK", "0")
+    box.routes["/api/3/teams"] = {"hydra:member": [{"name": "SOC", "@id": "/api/3/teams/t9"}]}
+    warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert _rows(path, "SELECT name, iri FROM teams") == [("SOC", "/api/3/teams/t9")]
+    # The plain (no playbook) freshness check sees it too.
+    box.routes["/api/3/teams"] = {"hydra:member": [{"name": "SOC", "@id": "/api/3/teams/t10"}]}
+    warmup.box_catalog(box, tmp_path)
+    assert _rows(path, "SELECT name, iri FROM teams") == [("SOC", "/api/3/teams/t10")]
+
+
+def test_a_picklist_value_recreated_under_the_same_name_gets_its_new_iri(tmp_path, box, monkeypatch):
+    """Same counts, new IRI: the picklists a playbook binds are re-read on every check."""
+    path = warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert ("AlertStatus", "Closed", "/api/3/picklists/p2") in _rows(path, "SELECT * FROM picklists")
+    monkeypatch.setenv("FSRPB_WARM_RECHECK", "0")
+    pl = copy.deepcopy(tw.PICKLISTS)
+    for item in pl["hydra:member"][0]["picklists"]:
+        if item["itemValue"] == "Closed":
+            item["@id"] = "/api/3/picklists/p99"
+    box.routes["/api/3/picklist_names"] = tw._Resp(pl)
+    warmup.box_catalog(box, tmp_path, playbook=PLAYBOOK)
+    assert ("AlertStatus", "Closed", "/api/3/picklists/p99") in _rows(path, "SELECT * FROM picklists")
