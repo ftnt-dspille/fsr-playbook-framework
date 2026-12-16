@@ -420,7 +420,7 @@ def test_box_catalog_rewarms_when_a_connector_config_moves(tmp_path, monkeypatch
         _catalog_meta.stamp_instance(conn, instance_label=None, base_url=client.base_url)
         for c, n in client.counts.items():
             _catalog_meta.record_count(conn, c, n)
-        _catalog_meta.set_(conn, "configs_fingerprint", W.configs_fingerprint(state["members"]))
+        _catalog_meta.set_(conn, "configs_fingerprint", W.configs_fingerprint(state["members"], {}, None))
         conn.commit()
         conn.close()
         return {"committed": True, "errors": []}
