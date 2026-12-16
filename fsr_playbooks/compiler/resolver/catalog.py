@@ -290,6 +290,29 @@ class CatalogLookupMixin:
             return None
         return (row[0], row[1], row[2]) if row else None
 
+    def default_config_homes(self, connector: str) -> list[tuple[str, str]]:
+        """(agent_id, config_id) of the config each place would use by default
+        (``''`` = the hub): its default row, else its only config. Hub first."""
+        if not self._has_agent_col():
+            return []
+        try:
+            rows = self.conn.execute(
+                "SELECT agent_id, config_id, is_default, config_name FROM connector_configs "
+                "WHERE connector = ?", (connector,)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        by: dict[str, list[tuple]] = {}
+        for r in rows:
+            by.setdefault(r[0] or "", []).append(r)
+        out: list[tuple[str, str]] = []
+        for aid in sorted(by, key=lambda x: (x != "", x)):
+            rs = by[aid]
+            pick = ([r for r in rs if r[3] == "__default__"] or [r for r in rs if r[2]]
+                    or (rs if len(rs) == 1 else []))
+            if pick and pick[0][1]:
+                out.append((aid, pick[0][1]))
+        return out
+
     def agents_warmed(self) -> bool:
         try:
             return bool(self.conn.execute("SELECT count(*) FROM agents").fetchone()[0])
