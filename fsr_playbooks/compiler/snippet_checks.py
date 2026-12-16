@@ -110,6 +110,8 @@ _DEFAULT_CONSTRAINTS = {
         # with "Uses of ['all'] is restricted" (and 'map'). A local named `seq`
         # ran fine, so it is not banned.
         "all", "map",
+        # Measured on 8.0 (UC-05 build): `min(...)` fails with "Uses of ['min'] is restricted".
+        "min",
         # Exception classes are names too. Measured on 8.0.1: `raise ConnectionError(...)`
         # fails the step with "Uses of [ConnectionError] is restricted" at run time, so
         # the snippet never reaches its own error handling. Only the measured name is

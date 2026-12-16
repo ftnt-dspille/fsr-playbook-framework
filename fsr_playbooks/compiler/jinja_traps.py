@@ -1,0 +1,229 @@
+"""Jinja runtime traps that render without a syntax error and then misbehave on FortiSOAR.
+
+Each rule here is AST-based (jinja2's own parser), reads every Jinja string in a step
+(arguments, for_each, when), and was seen failing live:
+
+* ``jinja_dict_method``: ``vars.steps.X.data.items`` -- Jinja's getattr finds the dict's
+  ``.items`` METHOD before the ``items`` key, so a loop over it dies with
+  "CS-WF-8 ... 'builtin_function_or_method' object is not iterable" and a print shows
+  ``<built-in method items ...>``. Same for keys/values/get/update/pop/... on dicts.
+  Called forms (``.items()``) are fine.
+* ``jinja_default_none``: ``x | default('') | length`` -- ``default`` only replaces an
+  UNDEFINED value, so a field that is present but null stays None and the next filter
+  dies ("object of type 'NoneType' has no len()"). ``default('', true)`` covers both.
+* ``snippet_inlines_whole_step``: ``{{ vars.steps.X }}`` pasted into code-snippet Python.
+  The engine inlines the whole step output (no size cap; multi-MB messages on big
+  find_record results) and the sandbox token-scans the inlined text, so a record whose
+  description contains a restricted word ('Array', 'open') fails the step.
+* ``record_date_not_epoch``: an ISO string (``isoformat()`` / ``strftime('%Y-%m-%dT``)
+  or epoch milliseconds written to a create/update_record field. FortiSOAR date fields
+  store epoch SECONDS: ISO is refused with a misleading "boolean ... datetime" error and
+  milliseconds are accepted and stored as a garbage date.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from jinja2 import Environment, nodes
+from jinja2.exceptions import TemplateSyntaxError
+
+from .errors import CompileError, ErrorCode
+from .ir import Collection, Step
+
+# Attribute names that resolve to a bound METHOD on a dict / list before Jinja falls
+# back to the item of that name.
+_DICT_METHODS = frozenset({"items", "keys", "values", "get", "update", "pop", "popitem",
+                           "copy", "clear", "setdefault", "fromkeys"})
+# List methods (count, index, ...) are left out: step data is almost always a dict, where
+# `.count` is a plain key (148 of 151 corpus hits were `data.count` on a dict).
+_LIST_METHODS: frozenset[str] = frozenset()
+# The ones that are nearly always a bug (they are iterated or printed, never a field name
+# anybody means as a method): error. The rest can be real field names on a record, where
+# the record is a dict and the method still wins -- also wrong, but less certain the
+# author meant the dict: warning.
+_CERTAIN = frozenset({"items", "keys", "values"})
+
+# Filters that fail on None (so `default('')` in front of them must also catch None).
+# Filters that raise on None (len/iteration). int/float turn None into 0 and the string
+# filters (lower, trim, replace...) stringify it to "None", so they do not fail and are left out.
+_NONE_UNSAFE = frozenset({"length", "count", "join", "first", "last", "list", "sort", "unique",
+                          "reverse", "sum", "max", "min", "truncate", "batch", "slice",
+                          "selectattr", "rejectattr", "select", "reject", "map", "groupby"})
+
+_ENV = Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
+
+_ISO_RE = re.compile(r"\.isoformat\(\)|strftime\(\s*['\"][^'\"]*%Y-%m-%d[T ]")
+_EPOCH_MS_RE = re.compile(r"(timestamp\b[^}|]*\*\s*1000\b)|(\*\s*1000\b[^}|]*timestamp)")
+# The bare step, optionally serialised; any selecting filter (map, selectattr, first...) is fine.
+_WHOLE_STEP_RE = re.compile(r"\{\{-?\s*vars\.steps\.([A-Za-z0-9_]+)\s*(\|\s*(tojson|to_json|string)\s*)?-?\}\}")
+
+
+def _strings(v: Any, where: str) -> Iterator[tuple[str, str]]:
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from _strings(x, f"{where}.{k}" if where else str(k))
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            yield from _strings(x, f"{where}[{i}]")
+    elif isinstance(v, str) and ("{{" in v or "{%" in v):
+        yield where, v
+
+
+def _step_strings(s: Step) -> Iterator[tuple[str, str]]:
+    yield from _strings(s.arguments or {}, "arguments")
+    for f in ("for_each", "when"):
+        v = getattr(s, f, None)
+        if v:
+            yield from _strings(v, f)
+
+
+def _dotted(node: nodes.Node) -> str | None:
+    """`vars.steps.X.data` for a Getattr/Getitem chain rooted at a Name, else None."""
+    parts: list[str] = []
+    while True:
+        if isinstance(node, nodes.Getattr):
+            parts.append(f".{node.attr}")
+            node = node.node
+        elif isinstance(node, nodes.Getitem):
+            arg = node.arg
+            parts.append(f"[{arg.value!r}]" if isinstance(arg, nodes.Const) else "[...]")
+            node = node.node
+        elif isinstance(node, nodes.Name):
+            return node.name + "".join(reversed(parts))
+        else:
+            return None
+
+
+def _called(ast: nodes.Node) -> set[int]:
+    return {id(c.node) for c in ast.find_all(nodes.Call)}
+
+
+def _check_methods(ast: nodes.Node, s: Step, path: str) -> list[CompileError]:
+    out: list[CompileError] = []
+    called = _called(ast)
+    for g in ast.find_all(nodes.Getattr):
+        name = g.attr
+        if name not in _DICT_METHODS and name not in _LIST_METHODS:
+            continue
+        if id(g) in called:
+            continue
+        ref = _dotted(g)
+        # Only paths into playbook data (vars.*, loop items); a bare `loop.index` etc. is
+        # Jinja's own object, never a dict.
+        if not ref or not (ref.startswith("vars.") or ref.startswith("item")):
+            continue
+        base = ref[: -len(name) - 1]
+        # `vars.items` etc. are FSR's own runtime keys (vars is the engine's context, and
+        # `items` is a reserved key the for_each loop reads), not a dict lookup.
+        if base == "vars":
+            continue
+        certain = name in _CERTAIN
+        out.append(CompileError(
+            code=ErrorCode.BAD_VALUE,
+            message=(f"Jinja reference {ref} in step {s.id!r}: '.{name}' resolves to the "
+                     f"dict METHOD, not a key named "
+                     f"{name!r} (Jinja tries attributes before items) -- it renders as "
+                     f"'<built-in method {name}>' and a loop over it fails with "
+                     f"\"'builtin_function_or_method' object is not iterable\""),
+            path=path,
+            suggestion=(f"for the key, subscript it: {base}['{name}']"
+                        + (f"; to iterate the dict, call it: {base}.{name}()"
+                           if name in _CERTAIN else "")),
+            severity="error" if certain else "warning",
+        ))
+    return out
+
+
+def _default_without_boolean(f: nodes.Filter) -> bool:
+    if f.name not in ("default", "d"):
+        return False
+    if len(f.args) >= 2:
+        return False
+    if any(k.key == "boolean" for k in f.kwargs):
+        return False
+    return True
+
+
+def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileError]:
+    out: list[CompileError] = []
+    for f in ast.find_all(nodes.Filter):
+        if f.name not in _NONE_UNSAFE or not isinstance(f.node, nodes.Filter):
+            continue
+        inner = f.node
+        if not _default_without_boolean(inner):
+            continue
+        out.append(CompileError(
+            code=ErrorCode.BAD_VALUE,
+            message=(f"step {s.id!r}: `| default(...) | {f.name}` -- default() only replaces "
+                     f"an UNDEFINED value; a field that is present but null stays None and "
+                     f"`{f.name}` fails at run time"),
+            path=path,
+            suggestion="pass the boolean flag so null is replaced too: | default('', true)",
+            severity="warning",
+        ))
+    return out
+
+
+def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None) -> list[CompileError]:
+    errs: list[CompileError] = []
+    for sub, text in _step_strings(s):
+        path = f"{spath}.{sub}"
+        try:
+            ast = _ENV.parse(text)
+        except TemplateSyntaxError:
+            ast = None  # jinja_checks reports syntax errors
+        if ast is not None:
+            errs.extend(_check_methods(ast, s, path))
+            errs.extend(_check_default_none(ast, s, path))
+        if s.type == "code_snippet" and sub.split(".")[-1] in ("code", "python", "python_function"):
+            for m in _WHOLE_STEP_RE.finditer(text):
+                # Unbounded producers only: a find_record or connector result can be any
+                # size and carries user text; a snippet's own small output is fine.
+                if (kinds or {}).get(m.group(1)) not in ("find_record", "connector"):
+                    continue
+                errs.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=(f"code_snippet {s.id!r} inlines the whole output of step "
+                             f"{m.group(1)!r} into its Python -- the engine pastes the full "
+                             f"result with no size cap, and the sandbox token-scans the pasted "
+                             f"text, so a record whose text holds a restricted word (e.g. "
+                             f"'Array', 'open') fails the step"),
+                    path=path,
+                    suggestion=("pass only the fields you need, e.g. "
+                                f"{{{{ vars.steps.{m.group(1)} | map(attribute='name') | list | tojson }}}}, "
+                                "or flatten them in a set_variable step first"),
+                    severity="warning",
+                ))
+        if s.type in ("create_record", "update_record") and not sub.startswith(("arguments.module", "arguments.record")):
+            if _ISO_RE.search(text):
+                errs.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=(f"step {s.id!r} writes an ISO date string to a record field -- "
+                             f"FortiSOAR date fields take epoch SECONDS and refuse ISO with a "
+                             f"misleading \"boolean ... datetime\" error"),
+                    path=path,
+                    suggestion="write epoch seconds, e.g. {{ arrow.utcnow().int_timestamp }}",
+                    severity="warning",
+                ))
+            if _EPOCH_MS_RE.search(text):
+                errs.append(CompileError(
+                    code=ErrorCode.BAD_VALUE,
+                    message=(f"step {s.id!r} writes epoch MILLISECONDS to a record field -- "
+                             f"FortiSOAR accepts it and stores a garbage date; date fields are "
+                             f"epoch seconds"),
+                    path=path,
+                    suggestion="drop the * 1000",
+                    severity="warning",
+                ))
+    return errs
+
+
+def check_collection(coll: Collection) -> list[CompileError]:
+    errs: list[CompileError] = []
+    for pi, pb in enumerate(coll.playbooks):
+        kinds = {(x.name or x.id or "").strip().replace(" ", "_"): x.type for x in pb.steps}
+        for si, s in enumerate(pb.steps):
+            errs.extend(_check_step(s, f"playbooks[{pi}].steps[{si}]", kinds))
+    return errs

@@ -413,6 +413,21 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                                 severity="error",
                             ))
                         continue
+                    # A create_record's result IS the bare record (live, 8.0):
+                    # `vars.steps.X['@id']` works, `vars.steps.X.data['@id']` renders
+                    # empty and the consuming step fails with an opaque 400.
+                    if target.type == "create_record" and re.match(r"\s*(\.data\b|\[\s*['\"]data['\"]\s*\])", rest):
+                        errors.append(CompileError(
+                            code=ErrorCode.BAD_VALUE,
+                            message=(
+                                f"Jinja reference vars.steps.{key}{rest} in step "
+                                f"{s.id!r}: {key!r} is a create_record step, whose "
+                                f"result is the bare record -- `.data` renders empty"),
+                            path=f"{spath}.arguments.{sub}",
+                            suggestion=f"read the field directly: vars.steps.{key}['@id']",
+                            severity="warning",
+                        ))
+                        continue
                     # Validate first attribute against known top-level keys.
                     if not rest.startswith("."):
                         continue
