@@ -505,6 +505,8 @@ def _check_jinja_templates(pb: Playbook, pi: int,
 
 # `vars.<name>` top-level reference. Captures the first segment only.
 _VARS_TOPLEVEL_RE = re.compile(r"\bvars\.([A-Za-z_][A-Za-z0-9_]*)")
+# `vars.x | default(...)`: the author handled an absent value on purpose.
+_DEFAULT_FILTER_RE = re.compile(r"\s*\|\s*default\s*\(")
 
 
 def _check_undefined_vars(pb: Playbook, pi: int,
@@ -559,13 +561,23 @@ def _check_undefined_vars(pb: Playbook, pi: int,
                     # error (proven-slips row 07). Any other undefined name stays a warning --
                     # loop items and runtime keys are not modelled here (tenant_id is not `tenant`).
                     typo = bool(difflib.get_close_matches(name, ["steps"], n=1, cutoff=0.8))
+                    # A decision reads the variable as its branch test; an undefined name
+                    # renders empty, and FortiSOAR fails the decision on that (live,
+                    # probe H15), so an undefined name in a decision is an error. A name the
+                    # author guards with `| default(...)` was meant to be possibly absent.
+                    guarded = bool(_DEFAULT_FILTER_RE.match(expr[m.end():]))
+                    in_decision = s.type == "decision" and not guarded
+                    effect = ("is a decision's branch test: it renders an empty "
+                              "string, which FortiSOAR rejects as not boolean, so "
+                              "the run fails at the decision" if in_decision
+                              else "will evaluate empty at runtime")
                     errors.append(CompileError(
                         code=ErrorCode.BAD_VALUE,
                         message=(f"Jinja reference vars.{name} in step "
                                  f"{s.id!r}: {name!r} is never defined by a "
                                  f"SetVariable, step_variables, or playbook "
                                  f"parameters, and is not a runtime key; it "
-                                 f"will evaluate empty at runtime"),
+                                 f"{effect}"),
                         path=f"{path}.steps[{si}].arguments.{sub}",
                         near=suggestion,
                         suggestion=(f"did you mean vars.{suggestion}?"
@@ -573,7 +585,7 @@ def _check_undefined_vars(pb: Playbook, pi: int,
                                     "define it with a set_variable step, "
                                     "step_variables, or add it to "
                                     "parameters: first"),
-                        severity="error" if typo else "warning",
+                        severity="error" if (typo or in_decision) else "warning",
                     ))
 
 
