@@ -63,7 +63,8 @@ def test_unknown_filter_with_did_you_mean():
     assert len(issues) == 1
     f = issues[0]
     assert f["code"] == "unknown_jinja_filter"
-    assert f["severity"] == "warning"
+    # A near-miss of a known filter fails at render, so it is an error (see proven-slips row 12).
+    assert f["severity"] == "error"
     assert "defualt" in f["message"]
     assert "Did you mean 'default'?" in f["message"]
     assert "replace with 'default'" in f["suggestion"]
@@ -134,13 +135,13 @@ def test_ansible_tests_are_not_on_the_box():
         assert issues == []
 
 
-def test_unknown_filter_message_is_advisory():
+def test_unknown_filter_message_says_the_render_fails():
     issues = check_jinja({"x": "{{ vars.a | zzz_not_a_filter_qq }}"},
                          step_id="s", path="p")
     (w,) = issues
     assert w["code"] == "unknown_jinja_filter"
-    assert w["severity"] == "warning"
-    assert "may still be valid" in w["message"]
+    assert w["severity"] == "error"
+    assert "No filter named 'zzz_not_a_filter_qq'" in w["message"]
 
 
 # --- unknown test: authoritative error (backend-introspected registry) -----
@@ -176,13 +177,11 @@ def test_registry_test_passes_escalation_free():
         step_id="s", path="p") == []
 
 
-def test_unknown_filter_keeps_advisory_severity():
-    # The escalation is tests-only: filters stay advisory (the widget
-    # catalog is curated, and the box grows filters independently of any
-    # local harvest).
+def test_unknown_filter_is_error_and_unknown_test_stays_advisory():
+    # Row 12: a filter in none of the known sets fails at render -> error. Tests keep the
+    # advisory severity outside the box's own registry.
     issues = check_jinja(
         {"v": "{{ vars.a | zzz_not_a_filter_qq }}"}, step_id="s", path="p")
     (w,) = issues
     assert w["code"] == "unknown_jinja_filter"
-    assert w["severity"] == "warning"
-    assert "may still be valid" in w["message"]
+    assert w["severity"] == "error"

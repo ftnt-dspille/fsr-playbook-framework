@@ -458,7 +458,30 @@ def _check_message_record(s: Step, pi: int, si: int) -> CompileError | None:
     )
 
 
-def _check_decision_conditions(s: Step, pi: int, si: int) -> list[CompileError]:
+def _literal_nonbool_vars(pb) -> dict[str, str]:
+    """vars.NAME -> python type name, for each name every set_variable in `pb` assigns a
+    non-bool literal (int/float/str/list/dict). A name also set to a bool or a non-literal is left out."""
+    seen: dict[str, set[str]] = {}
+    for s in pb.steps:
+        if (s.type or "").lower() != "set_variable" or not isinstance(s.arguments, dict):
+            continue
+        for it in s.arguments.get("arg_list") or []:
+            if not isinstance(it, dict) or not isinstance(it.get("name"), str):
+                continue
+            v = it.get("value")
+            # A Jinja string renders to whatever type the engine yields (a bool for `x is not none`),
+            # so only a plain YAML literal (no {{ }} / {% %}) fixes the type.
+            if isinstance(v, str) and ("{{" in v or "{%" in v):
+                kind = "jinja"
+            else:
+                kind = "bool" if isinstance(v, bool) else type(v).__name__
+            seen.setdefault(it["name"], set()).add(kind)
+    return {n: next(iter(k)) for n, k in seen.items()
+            if len(k) == 1 and next(iter(k)) in ("int", "float", "str", "list", "dict")}
+
+
+def _check_decision_conditions(s: Step, pi: int, si: int,
+                               literal_types: dict[str, str] | None = None) -> list[CompileError]:
     """Warn when a decision route's rendered value is provably not a bool.
 
     FSR's decision engine requires an isinstance(bool) render per route
@@ -488,10 +511,18 @@ def _check_decision_conditions(s: Step, pi: int, si: int) -> list[CompileError]:
         if why is None:
             continue
         route = cond.get("option") or cond.get("display") or ci
+        m = re.fullmatch(r"\s*\{\{\s*vars\.([A-Za-z_]\w*)\s*\}\}\s*", expr)
+        var = m.group(1) if m else ""
+        certain = bool(var and literal_types and var in literal_types)
         errs.append(CompileError(
             code=ErrorCode.NON_BOOLEAN_CONDITION,
-            severity="warning",
+            severity="error" if certain else "warning",
             message=(
+                (f"decision step {name!r} route {route!r}: vars.{var} is set to a "
+                 f"{(literal_types or {}).get(var, 'non-bool')} literal earlier in this playbook, so the route "
+                 f"renders a non-bool -- FSR's decision engine requires isinstance(bool) and the "
+                 f"step fails at runtime")
+                if certain else
                 f"decision step {name!r} route {route!r} renders {why}, "
                 f"not a strict bool -- FSR's decision engine requires "
                 f"isinstance(bool) and the step fails at runtime on a "
@@ -991,7 +1022,7 @@ def lint(
                 errs.extend(_check_trigger_record_overwrite(s, pi, si))
                 errs.extend(_check_doubled_iri(s, pi, si))
                 # Decision route conditions must render strict bools.
-                errs.extend(_check_decision_conditions(s, pi, si))
+                errs.extend(_check_decision_conditions(s, pi, si, _literal_nonbool_vars(pb)))
                 # Resolve the step's config's allow_imports from the catalog.
                 # Per-step: a pinned config name reads that config; no pin reads
                 # the default.  An inline allow_imports on the step always wins.

@@ -56,11 +56,11 @@ def test_retyped_yaml_with_dropped_links_is_refused():
 
 
 def test_warnings_ride_on_the_card():
-    # An unknown Jinja filter is a non-blocking warning: offered, but the
-    # analyst sees it on the card rather than only in the model's prose.
+    # A null-unsafe default()|length is a non-blocking warning (proven-slips row 02): offered,
+    # but the analyst sees it on the card rather than only in the model's prose.
     warned = LINKED.replace('{three: "3"}',
-                            '{three: "{{ vars.steps.Search_One.one | nosuchfilter }}"}')
+                            '{three: "{{ vars.steps.Search_One.one | default(\'\') | length }}"}')
     res = _offer(warned)
     assert res["ok"] is True, res
-    assert any(w["code"] == "unknown_jinja_filter"
+    assert any(w["code"] == "bad_value"
                for w in res["card"].get("warnings", [])), res["card"]

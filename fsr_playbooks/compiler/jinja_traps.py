@@ -57,6 +57,7 @@ _NONE_UNSAFE = frozenset({"length", "count", "join", "first", "last", "list", "s
 _ENV = Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
 
 _ISO_RE = re.compile(r"\.isoformat\(\)|strftime\(\s*['\"][^'\"]*%Y-%m-%d[T ]")
+_ISO_LITERAL_RE = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 _EPOCH_MS_RE = re.compile(r"(timestamp\b[^}|]*\*\s*1000\b)|(\*\s*1000\b[^}|]*timestamp)")
 # The bare step, optionally serialised; any selecting filter (map, selectattr, first...) is fine.
 _WHOLE_STEP_RE = re.compile(r"\{\{-?\s*vars\.steps\.([A-Za-z0-9_]+)\s*(\|\s*(tojson|to_json|string)\s*)?-?\}\}")
@@ -160,9 +161,12 @@ def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileErro
             code=ErrorCode.BAD_VALUE,
             message=(f"step {s.id!r}: `| default(...) | {f.name}` -- default() only replaces "
                      f"an UNDEFINED value; a field that is present but null stays None and "
-                     f"`{f.name}` fails at run time"),
+                     f"`{f.name}` fails at run time (live: \"object of type 'NoneType' has no "
+                     f"len()\")"),
             path=path,
             suggestion="pass the boolean flag so null is replaced too: | default('', true)",
+            # Advisory, not an error: the corpus has 279 working uses where the field is always
+            # present, so this stays a warning (proven-slips row 02).
             severity="warning",
         ))
     return out
@@ -190,6 +194,23 @@ def _date_severity(s: Step, sub: str, conn: sqlite3.Connection | None) -> str | 
 def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 conn: sqlite3.Connection | None = None) -> list[CompileError]:
     errs: list[CompileError] = []
+    # A plain (non-Jinja) ISO datetime literal written to a date field is the same failure
+    # as an isoformat() render: the Jinja-string scan below never sees it, so check the field values.
+    if s.type in ("create_record", "update_record") and isinstance(s.arguments, dict):
+        flds = s.arguments.get("fields") or s.arguments.get("resource") or {}
+        for fname, fval in (flds.items() if isinstance(flds, dict) else []):
+            if isinstance(fval, str) and "{{" not in fval and _ISO_LITERAL_RE.search(fval):
+                sev = _date_severity(s, f"arguments.fields.{fname}", conn)
+                if sev:
+                    errs.append(CompileError(
+                        code=ErrorCode.BAD_VALUE,
+                        message=(f"step {s.id!r} writes an ISO date string to field {fname!r} -- "
+                                 f"FortiSOAR date fields take epoch SECONDS and refuse ISO with a "
+                                 f"misleading \"boolean ... datetime\" error"),
+                        path=f"{spath}.arguments.fields.{fname}",
+                        suggestion="write epoch seconds, e.g. {{ arrow.utcnow().int_timestamp }}",
+                        severity=sev,
+                    ))
     for sub, text in _step_strings(s):
         path = f"{spath}.{sub}"
         try:
@@ -219,8 +240,9 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                     severity="warning",
                 ))
         if s.type in ("create_record", "update_record") and not sub.startswith(("arguments.module", "arguments.record")):
-            sev = _date_severity(s, sub, conn) if (_ISO_RE.search(text) or _EPOCH_MS_RE.search(text)) else None
-            if sev and _ISO_RE.search(text):
+            iso = bool(_ISO_RE.search(text) or _ISO_LITERAL_RE.search(text))
+            sev = _date_severity(s, sub, conn) if (iso or _EPOCH_MS_RE.search(text)) else None
+            if sev and iso:
                 errs.append(CompileError(
                     code=ErrorCode.BAD_VALUE,
                     message=(f"step {s.id!r} writes an ISO date string to a record field -- "

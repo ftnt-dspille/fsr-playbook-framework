@@ -122,12 +122,13 @@ playbooks:
         module: alerts
         operation: Replace
         fields:
+          name: "{{ vars.item.id }}"                     # alerts.name is required
           severity: "{{ vars.item.severity | default('Medium') }}"
           status: "Open"
           type: "TODO source-event type label"
           description: "{{ vars.item.description | default('') }}"
           sourceId: "{{ vars.item.id }}"                # required for dedupe
-          sourceData: "{{ vars.item | toJSON }}"
+          sourcedata: "{{ vars.item | toJSON }}"
   # ---------------------------------------------------------------- Ingest
   - name: "TODO Connector > Ingest"
     description: Orchestrator -- pulls Fetch, hands records to Create.
@@ -177,7 +178,7 @@ playbooks:
         type: decision
         conditions:
           - display: "yes"
-            when: "{{ (vars.steps.Call_Fetch.data | default([]) | length) > 0 }}"
+            when: "{{ (vars.steps.Call_Fetch.data | default([], true) | length) > 0 }}"
             next: Call Create
           - display: Else
             default: true
