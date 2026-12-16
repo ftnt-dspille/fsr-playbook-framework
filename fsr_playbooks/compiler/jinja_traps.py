@@ -41,11 +41,6 @@ _DICT_METHODS = frozenset({"items", "keys", "values", "get", "update", "pop", "p
 # List methods (count, index, ...) are left out: step data is almost always a dict, where
 # `.count` is a plain key (148 of 151 corpus hits were `data.count` on a dict).
 _LIST_METHODS: frozenset[str] = frozenset()
-# The ones that are nearly always a bug (they are iterated or printed, never a field name
-# anybody means as a method): error. The rest can be real field names on a record, where
-# the record is a dict and the method still wins -- also wrong, but less certain the
-# author meant the dict: warning.
-_CERTAIN = frozenset({"items", "keys", "values"})
 
 # Filters that fail on None (so `default('')` in front of them must also catch None).
 # Filters that raise on None (len/iteration). int/float turn None into 0 and the string
@@ -122,7 +117,6 @@ def _check_methods(ast: nodes.Node, s: Step, path: str) -> list[CompileError]:
         # `items` is a reserved key the for_each loop reads), not a dict lookup.
         if base == "vars":
             continue
-        certain = name in _CERTAIN
         out.append(CompileError(
             code=ErrorCode.BAD_VALUE,
             message=(f"Jinja reference {ref} in step {s.id!r}: '.{name}' resolves to the "
@@ -131,10 +125,11 @@ def _check_methods(ast: nodes.Node, s: Step, path: str) -> list[CompileError]:
                      f"'<built-in method {name}>' and a loop over it fails with "
                      f"\"'builtin_function_or_method' object is not iterable\""),
             path=path,
-            suggestion=(f"for the key, subscript it: {base}['{name}']"
-                        + (f"; to iterate the dict, call it: {base}.{name}()"
-                           if name in _CERTAIN else "")),
-            severity="error" if certain else "warning",
+            suggestion=(f"compile rewrites it to {base}['{name}'] (the key); fix the source the "
+                        f"same way, or call it ({base}.{name}()) if you meant the method"),
+            # Warning, not error: compile_yaml rewrites the uncalled name to the key
+            # (dict_method_refs), so the shipped playbook is correct; the source still is not.
+            severity="warning",
         ))
     return out
 
@@ -164,9 +159,10 @@ def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileErro
                      f"`{f.name}` fails at run time (live: \"object of type 'NoneType' has no "
                      f"len()\")"),
             path=path,
-            suggestion="pass the boolean flag so null is replaced too: | default('', true)",
-            # Advisory, not an error: the corpus has 279 working uses where the field is always
-            # present, so this stays a warning (proven-slips row 02).
+            suggestion=("compile adds the flag (default_null_refs); fix the source too so null is "
+                        "replaced: | default('', true)"),
+            # Warning: compile rewrites the one-argument form to default(x, true), so the shipped
+            # playbook is safe; the source still is not (proven-slips row 02).
             severity="warning",
         ))
     return out
