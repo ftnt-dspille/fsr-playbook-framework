@@ -49,6 +49,7 @@ from pathlib import Path
 from .errors import CompileError, ErrorCode
 from .ir import Collection, Step
 from .jinja_checks import non_boolean_condition
+from .jinja_traps import check_collection as _jinja_traps
 from .snippet_checks import check_snippet
 
 # YAML 1.1 boolean tokens (case-insensitive). Quoting any of these
@@ -938,6 +939,15 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
     return errs
 
 
+def _open_catalog(db_path: str | Path | None) -> sqlite3.Connection | None:
+    if not db_path or not Path(db_path).exists():
+        return None
+    try:
+        return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+
+
 def lint(
     text: str,
     coll: Collection | None,
@@ -1000,6 +1010,9 @@ def lint(
             # Whole-playbook check: workflow_reference children that end with
             # `end`/`stop` return {data:null} -- the parent gets no data.
             errs.extend(_check_workflow_ref_child_terminal(coll, pb, pi))
+        # Jinja runtime traps (dict-method collisions, default() vs None, whole-step
+        # inlining into a snippet, non-epoch date writes).
+        errs.extend(_jinja_traps(coll, _open_catalog(db_path)))
     return errs
 
 
