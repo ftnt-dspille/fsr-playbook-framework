@@ -1,0 +1,37 @@
+probe:
+  id: 07b
+  title: reads a step name that does not exist
+  kind: slip
+  bug_class: undefined-step-name
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: Make_salutation
+  live:
+    outcome: unobserved
+  proven_on: 8.0.1-6095
+  notes: a reference to a step name that does not exist (renamed step); the reference renders empty and nothing stores it.
+collection: FSRPB Probe 07b Missing Step Ref
+description: reads the output of a step name that does not exist (step renamed).
+visible: true
+playbooks:
+- name: FSRPB Probe 07b Missing Step Ref
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make greeting
+  - name: Make greeting
+    type: set_variable
+    next: Read greeting
+    vars:
+      greeting: hello
+  - name: Read greeting
+    type: set_variable
+    next: Done
+    vars:
+      out: '{{ vars.steps.Make_salutation.greeting }}'
+  - name: Done
+    type: end

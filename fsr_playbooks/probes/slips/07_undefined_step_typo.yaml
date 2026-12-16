@@ -1,0 +1,38 @@
+probe:
+  id: '07'
+  title: vars.steps name typo (stepz) in a set_variable
+  kind: slip
+  bug_class: undefined-step-name
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: stepz
+  live:
+    outcome: silent
+    via: 07r
+  proven_on: 8.0.1-6095
+  notes: 'silent: the vars.stepz typo renders empty. Judged by its readback companion 07r.'
+collection: FSRPB Probe 07 Undefined Step Typo
+description: vars.steps name typo (stepz vs steps) in a set_variable.
+visible: true
+playbooks:
+- name: FSRPB Probe 07 Undefined Step Typo
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make greeting
+  - name: Make greeting
+    type: set_variable
+    next: Read greeting
+    vars:
+      greeting: hello
+  - name: Read greeting
+    type: set_variable
+    next: Done
+    vars:
+      out: '{{ vars.stepz.Make_greeting.greeting }}'
+  - name: Done
+    type: end

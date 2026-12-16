@@ -1,0 +1,40 @@
+probe:
+  id: 05b
+  title: epoch seconds written to a datetime field (control)
+  kind: control
+  bug_class: datetime-field-type
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: passes
+  proven_on: 8.0.1-6095
+  notes: epoch seconds into a datetime field is accepted.
+collection: FSRPB Probe 05b Epoch Seconds Date
+description: CONTROL -- epoch seconds written to eventTime.
+visible: true
+playbooks:
+  - name: FSRPB Probe 05b Epoch Seconds Date
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Set timestamp
+      - name: Set timestamp
+        type: set_variable
+        next: Make alert
+        vars:
+          timestamp: 1767225600
+      - name: Make alert
+        type: create_record
+        next: Done
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 05b marker"
+          description: "slip 05b marker"
+          eventTime: "{{ vars.timestamp }}"
+        step_variables: []
+      - name: Done
+        type: end

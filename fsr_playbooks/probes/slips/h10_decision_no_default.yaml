@@ -1,0 +1,44 @@
+probe:
+  id: H10
+  title: decision with no matching branch
+  kind: slip
+  bug_class: decision-no-default
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H10 readback
+      field: description
+      expect: absent
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H10 no_default
+description: no branch matches
+visible: true
+playbooks:
+- name: FSRPB Probe H10 no_default
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Decide
+  - name: Decide
+    type: decision
+    conditions:
+    - display: never
+      when: '{{ false }}'
+      next: Write readback
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H10 readback
+      description: reached=[yes]
+    step_variables: []
+  - name: Done
+    type: end

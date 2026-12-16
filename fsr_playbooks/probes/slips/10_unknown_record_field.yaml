@@ -1,0 +1,42 @@
+probe:
+  id: '10'
+  title: create_record sets a field the module does not have
+  kind: slip
+  bug_class: record-unknown-field
+  fsrpb:
+    severity: error
+    catalog: box
+    code: unknown_record_field
+    needle: severity_level_bogus
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe 10 marker
+      field: severity
+      expect: High
+      correct: true
+  proven_on: 8.0.1-6095
+  notes: create_record sets a field the alerts module does not have; the bogus field is dropped and the picklist the author meant is not set.
+collection: FSRPB Probe 10 Unknown Record Field
+description: create_record sets a field that is not on the alerts module.
+visible: true
+playbooks:
+- name: FSRPB Probe 10 Unknown Record Field
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make alert
+  - name: Make alert
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 10 marker
+      description: slip 10 marker
+      severity_level_bogus: High
+    step_variables: []
+  - name: Done
+    type: end

@@ -1,519 +1,54 @@
-"""Regression tests for the SLIPS rows proven live on a FortiSOAR box (fsrpb proven-slips).
+"""Offline half of the slip-probe corpus (fsr_playbooks/probes/slips/).
 
-Each YAML is a repro that passed fsrpb on main and failed or silently misbehaved live. The offline
-rows run against the packaged slim catalog. The box-catalog rows need a warmed catalog from a
-FortiSOAR box and run only when FSRPB_BOX_DB points at one (skipped otherwise).
+Every case file is a playbook that FortiSOAR accepts and that fails or misbehaves at run time
+when a box runs it (the live half is ``fsrpb slip-probe --instance <name>``). This test
+reads the same files and checks what fsrpb says offline:
+
+  * a slip with a fsrpb.code and severity error/warning must be CAUGHT;
+  * a slip with severity none is an open gap and must stay SLIPS (the test fails when a
+    check lands, so the metadata is flipped to the new code in the same change);
+  * a control must compile clean.
+
+Cases with ``catalog: box`` need a box-warmed catalog. A synthetic one (the packaged DB with
+the ``alerts`` module replaced by a small, stamped set) stands in here; the live runner uses
+the real box catalog.
 """
 from __future__ import annotations
 
-import os
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from fsr_playbooks.compiler.parser import parse_yaml
-from fsr_playbooks.compiler.pipeline import compile_yaml
+from fsr_playbooks.probes import (
+    Case,
+    FsrpbExpect,
+    LiveExpect,
+    Readback,
+    case_text,
+    finding_matches,
+    fsrpb_items,
+    fsrpb_state,
+    live_state,
+    load_cases,
+    observe,
+    verdict,
+)
 
 _SLIM_DB = Path(__file__).resolve().parents[1] / "_data" / "fsr_reference.db"
-_BOX_DB = os.environ.get("FSRPB_BOX_DB", "")
-needs_box = pytest.mark.skipif(not _BOX_DB or not Path(_BOX_DB).exists(),
-                               reason="set FSRPB_BOX_DB to a warmed box catalog")
-
-R01 = """\
-collection: FSRPB Slip 01 Dict Items
-description: for_each over dict.items (bare attribute) -- BEFORE case.
-visible: true
-playbooks:
-  - name: FSRPB Slip 01 Dict Items
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make lookup
-      - name: Make lookup
-        type: set_variable
-        next: Create per key
-        vars:
-          lookup:
-            alpha: 1
-            beta: 2
-      - name: Create per key
-        type: create_record
-        for_each:
-          item: "{{ vars.lookup.items }}"
-          parallel: false
-          condition: ""
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 01 item {{ vars.item }}"
-          description: "slip 01 marker"
-        step_variables: []
-"""
-
-R01B = """\
-collection: FSRPB Slip 01b Dict Items Called
-description: CONTROL -- same for_each over a plain list of dicts (the workaround). Should pass.
-visible: true
-playbooks:
-  - name: FSRPB Slip 01b Dict Items Called
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make lookup
-      - name: Make lookup
-        type: set_variable
-        next: Create per key
-        vars:
-          lookup:
-            alpha: 1
-            beta: 2
-          pairs:
-            - key: alpha
-              value: 1
-            - key: beta
-              value: 2
-      - name: Create per key
-        type: create_record
-        for_each:
-          item: "{{ vars.pairs }}"
-          parallel: false
-          condition: ""
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 01b item {{ vars.item.key }}"
-          description: "slip 01b marker"
-        step_variables: []
-"""
-
-R02 = """\
-collection: FSRPB Slip 02 Default Null Length
-description: default('') does not replace a present null; length then fails.
-visible: true
-playbooks:
-  - name: FSRPB Slip 02 Default Null Length
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make tags
-      - name: Make tags
-        type: set_variable
-        next: Count tags
-        vars:
-          tags: null
-      - name: Count tags
-        type: set_variable
-        next: Done
-        vars:
-          tag_count: "{{ vars.tags | default('') | length }}"
-      - name: Done
-        type: end
-"""
-
-R02B = """\
-collection: FSRPB Slip 02b Default True Null Length
-description: CONTROL -- default('', true) covers a present null.
-visible: true
-playbooks:
-  - name: FSRPB Slip 02b Default True Null Length
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make tags
-      - name: Make tags
-        type: set_variable
-        next: Count tags
-        vars:
-          tags: null
-      - name: Count tags
-        type: set_variable
-        next: Done
-        vars:
-          tag_count: "{{ vars.tags | default('', true) | length }}"
-      - name: Done
-        type: end
-"""
-
-R03 = """\
-collection: FSRPB Slip 03 Create Result Data Id
-description: create_record result read as .data['@id'].
-visible: true
-playbooks:
-  - name: FSRPB Slip 03 Create Result Data Id
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make alert
-      - name: Make alert
-        type: create_record
-        next: Read id
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 03 marker"
-          description: "slip 03 marker"
-        step_variables: []
-      - name: Read id
-        type: set_variable
-        next: Done
-        vars:
-          new_id: "{{ vars.steps.Make_alert.data['@id'] }}"
-      - name: Done
-        type: end
-"""
-
-R04 = """\
-collection: FSRPB Slip 04 ISO Date
-description: ISO string written to a datetime field (eventTime).
-visible: true
-playbooks:
-  - name: FSRPB Slip 04 ISO Date
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make alert
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 04 marker"
-          description: "slip 04 marker"
-          eventTime: "2026-01-01T00:00:00Z"
-        step_variables: []
-      - name: Done
-        type: end
-"""
-
-R05 = """\
-collection: FSRPB Slip 05 Epoch Ms Date
-description: epoch milliseconds written to a datetime field (eventTime).
-visible: true
-playbooks:
-  - name: FSRPB Slip 05 Epoch Ms Date
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Set timestamp
-      - name: Set timestamp
-        type: set_variable
-        next: Make alert
-        vars:
-          timestamp: 1767225600
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 05 marker"
-          description: "slip 05 marker"
-          eventTime: "{{ vars.timestamp * 1000 }}"
-        step_variables: []
-      - name: Done
-        type: end
-"""
-
-R05B = """\
-collection: FSRPB Slip 05b Epoch Seconds Date
-description: CONTROL -- epoch seconds written to eventTime.
-visible: true
-playbooks:
-  - name: FSRPB Slip 05b Epoch Seconds Date
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Set timestamp
-      - name: Set timestamp
-        type: set_variable
-        next: Make alert
-        vars:
-          timestamp: 1767225600
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 05b marker"
-          description: "slip 05b marker"
-          eventTime: "{{ vars.timestamp }}"
-        step_variables: []
-      - name: Done
-        type: end
-"""
-
-R07 = """\
-collection: FSRPB Slip 07 Undefined Step Typo
-description: vars.steps name typo (stepz vs steps) in a set_variable.
-visible: true
-playbooks:
-  - name: FSRPB Slip 07 Undefined Step Typo
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make greeting
-      - name: Make greeting
-        type: set_variable
-        next: Read greeting
-        vars:
-          greeting: "hello"
-      - name: Read greeting
-        type: set_variable
-        next: Done
-        vars:
-          out: "{{ vars.stepz.Make_greeting.greeting }}"
-      - name: Done
-        type: end
-"""
-
-R10 = """\
-collection: FSRPB Slip 10 Unknown Record Field
-description: create_record sets a field that is not on the alerts module.
-visible: true
-playbooks:
-  - name: FSRPB Slip 10 Unknown Record Field
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make alert
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 10 marker"
-          description: "slip 10 marker"
-          severity_level_bogus: "High"
-        step_variables: []
-      - name: Done
-        type: end
-"""
-
-R11 = """\
-collection: FSRPB Slip 11 Picklist Missing Value
-description: create_record picklist value that does not exist on the box.
-visible: true
-playbooks:
-  - name: FSRPB Slip 11 Picklist Missing Value
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make alert
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 11 marker"
-          description: "slip 11 marker"
-          severity: "Ultra Critical Bogus"
-        step_variables: []
-      - name: Done
-        type: end
-"""
-
-R12 = """\
-collection: FSRPB Slip 12 Unknown Jinja Filter
-description: mistyped Jinja filter (lenght).
-visible: true
-playbooks:
-  - name: FSRPB Slip 12 Unknown Jinja Filter
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Count
-      - name: Count
-        type: set_variable
-        next: Done
-        vars:
-          n: "{{ 'abcd' | lenght }}"
-      - name: Done
-        type: end
-"""
-
-R13 = """\
-collection: FSRPB Slip 13 Non Boolean Condition
-description: decision condition renders a number/string, not a boolean.
-visible: true
-playbooks:
-  - name: FSRPB Slip 13 Non Boolean Condition
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Set count
-      - name: Set count
-        type: set_variable
-        next: Branch
-        vars:
-          count: 0
-      - name: Branch
-        type: decision
-        conditions:
-          - display: has_items
-            when: "{{ vars.count }}"
-            next: Branch yes
-          - display: none
-            when: "{{ vars.count == 0 }}"
-            next: Branch no
-      - name: Branch yes
-        type: set_variable
-        next: Done
-        vars:
-          verdict: "has items"
-      - name: Branch no
-        type: set_variable
-        next: Done
-        vars:
-          verdict: "none"
-      - name: Done
-        type: end
-"""
-
-R18 = """\
-collection: FSRPB Slip 18 Dict Get As Field
-description: .get (and .values) used as a plain attribute on a dict, written to a record.
-visible: true
-playbooks:
-  - name: FSRPB Slip 18 Dict Get As Field
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make lookup
-      - name: Make lookup
-        type: set_variable
-        next: Make alert
-        vars:
-          lookup:
-            alpha: 1
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          name: "FSRPB Slip 18 marker"
-          description: "values: {{ vars.lookup.values }} get: {{ vars.lookup.get }}"
-        step_variables: []
-      - name: Done
-        type: end
-"""
-
-R19 = """\
-collection: FSRPB Slip 19 Required Record Field Missing
-description: create_record omits alerts.name, a required field (verify-only check; #222 push-path probe).
-visible: true
-playbooks:
-  - name: FSRPB Slip 19 Required Record Field Missing
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Make alert
-      - name: Make alert
-        type: create_record
-        next: Done
-        module: alerts
-        operation: Replace
-        fields:
-          description: "slip 19 marker"
-        step_variables: []
-      - name: Done
-        type: end
-"""
+CASES = {c.id: c for c in load_cases()}
 
 
-R16 = """\
-collection: FSRPB Slip 16 Find Datetime Primitive
-description: CONTROL -- find_record filter on a datetime field sent as an ISO primitive value (live: runs).
-visible: true
-playbooks:
-  - name: FSRPB Slip 16 Find Datetime Primitive
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Find by time
-      - name: Find by time
-        type: find_record
-        next: Done
-        module: alerts
-        filters:
-          - type: primitive
-            field: eventTime
-            value: "2026-01-01T00:00:00Z"
-            operator: eq
-            _operator: eq
-      - name: Done
-        type: end
-"""
-
-R16B = """\
-collection: FSRPB Slip 16b Find Datetime Epoch
-description: find_record filter on a datetime field sent as type primitive with epoch seconds (live: 400 from /api/query).
-visible: true
-playbooks:
-  - name: FSRPB Slip 16b Find Datetime Epoch
-    is_active: true
-    debug: true
-    steps:
-      - name: trigger
-        type: start
-        next: Find by time
-      - name: Find by time
-        type: find_record
-        next: Done
-        module: alerts
-        filters:
-          - type: primitive
-            field: eventTime
-            value: 1767225600
-            operator: eq
-            _operator: eq
-      - name: Done
-        type: end
-"""
+def _text(pid: str) -> str:
+    return case_text(CASES[pid])
 
 
 def _box_catalog(tmp_path: Path) -> Path:
-    """A warmed box catalog for the tests: the packaged DB, with the alerts module replaced by
-    a small set (a required `name`, a datetime `eventTime`, a picklist), stamped as read from an
-    instance so an unknown field is an error. Only `alerts` is rewritten."""
+    """The packaged DB with `alerts` replaced by a small set (a required `name`, a datetime
+    `eventTime`, a picklist, a text `description`), stamped as read from an instance so an
+    unknown field is an error."""
     import shutil
-    import sqlite3
 
     from fsr_playbooks import _catalog_meta
     db = tmp_path / "box.db"
@@ -525,100 +60,102 @@ def _box_catalog(tmp_path: Path) -> Path:
             ("alerts", "description", "text", 0),
             ("alerts", "eventTime", "datetime", 0),
             ("alerts", "severity_level", "picklist", 0),
+            ("alerts", "severity", "picklist", 0),
         ])
+        c.execute("UPDATE module_fields SET picklist_name = 'Severity' "
+                  "WHERE module_name = 'alerts' AND field_name = 'severity'")
+        c.execute("DELETE FROM picklists WHERE list_name = 'Severity'")
+        c.executemany("INSERT INTO picklists (list_name, item_value, item_iri) VALUES (?,?,?)", [
+            ("Severity", v, f"/api/3/picklists/sev-{i}") for i, v in enumerate(
+                ["Critical", "High", "Low", "Medium", "Minimal"])])
         _catalog_meta.ensure_table(c)
         _catalog_meta.record_modules_warmed(c)
     return db
 
 
 def _generic_catalog(tmp_path: Path) -> Path:
-    """The same fields, but not stamped as read from a box (a generic catalog)."""
-    import sqlite3
-
     db = _box_catalog(tmp_path)
     with sqlite3.connect(db) as c:
         c.execute("DELETE FROM _catalog_meta WHERE key IN ('modules_warmed_at', 'base_url_hash')")
     return db
 
 
-def _errs(text, db=None):
-    res = compile_yaml(text, db or _SLIM_DB)
-    return [e for e in res.errors] + [w for w in res.warnings]
+def _db_for(case: Case, tmp_path: Path) -> Path:
+    return _SLIM_DB if case.fsrpb.catalog == "packaged" else _box_catalog(tmp_path)
+
+
+def _items(pid: str, tmp_path: Path) -> list[tuple[str, str, str]]:
+    case = CASES[pid]
+    return fsrpb_items(_text(pid), _db_for(case, tmp_path))
 
 
 def _has(items, code, severity, needle):
-    return any(str(e.code.value if hasattr(e.code, "value") else e.code) == code
-               and e.severity == severity and needle in e.message for e in items)
+    return any(c == code and s == severity and needle in m for c, s, m in items)
 
 
-@pytest.mark.parametrize("text, code, needle", [
-    (R01, "bad_value", "METHOD"),
-    (R03, "bad_value", ".data"),
-    (R07, "bad_value", "stepz"),
-    (R12, "unknown_jinja_filter", "lenght"),
-    (R13, "non_boolean_condition", "vars.count"),
-    (R18, "bad_value", "values"),
-])
-def test_proven_slip_is_error_offline(text, code, needle):
-    assert _has(_errs(text), code, "error", needle)
+# --- the corpus as a whole -------------------------------------------------------------------
+
+def test_corpus_loads_with_unique_ids():
+    assert len(CASES) >= 29
+    assert len(CASES) == len(load_cases())
 
 
-def test_default_null_length_stays_a_warning_with_the_live_message():
-    # Row 02: 279 working corpus uses, so a warning. The message quotes the live error.
-    items = _errs(R02)
+def test_every_case_matches_its_offline_metadata(tmp_path):
+    bad = []
+    for pid, case in CASES.items():
+        items = _items(pid, tmp_path)
+        state = fsrpb_state(case, items)
+        if case.kind == "control":
+            want = "CLEAN"
+        elif case.fsrpb.severity == "none":
+            want = "SLIPS"
+        else:
+            want = "CAUGHT"
+        if state != want:
+            bad.append((pid, state, want))
+        if want == "CAUGHT" and not finding_matches(case, items):
+            bad.append((pid, "code/needle", case.fsrpb.code, case.fsrpb.needle))
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("pid", sorted(c.id for c in CASES.values() if c.kind == "control"))
+def test_control_compiles_clean(pid, tmp_path):
+    assert not [i for i in _items(pid, tmp_path) if i[1] == "error"]
+
+
+# --- the targeted assertions the corpus was written for ---------------------------------------
+
+def test_default_null_length_stays_a_warning_with_the_live_message(tmp_path):
+    items = _items("02", tmp_path)
     assert _has(items, "bad_value", "warning", "default")
     assert not _has(items, "bad_value", "error", "default")
-    msg = next(e for e in items if "default" in e.message).message
+    msg = next(m for c, s, m in items if "default" in m)
     assert "has no len()" in msg and "NoneType" in msg
-    sug = next(e for e in items if "default" in e.message).suggestion
-    assert "default('', true)" in sug
-
-
-@pytest.mark.parametrize("text", [R01B, R02B, R05B, R16])
-def test_control_repro_is_clean(text):
-    assert not [e for e in _errs(text) if e.severity == "error"]
+    from fsr_playbooks.compiler import compile_yaml
+    res = compile_yaml(_text("02"), _SLIM_DB)
+    assert "default('', true)" in next(e.suggestion for e in res.errors if "default" in e.message)
 
 
 def test_unknown_filter_spelling_is_error_and_probed_filter_is_not(tmp_path):
-    import sqlite3
-
     from fsr_playbooks._db import PACKAGED_SLIM_DB
     with sqlite3.connect(str(PACKAGED_SLIM_DB)) as c:
         probed = c.execute("SELECT filter_name FROM jinja_filter_probes "
                            "WHERE filter_name NOT IN ('length') LIMIT 1").fetchone()[0]
-    typo = _errs(R12)
-    assert _has(typo, "unknown_jinja_filter", "error", "lenght")
-    probed_tpl = R12.replace("lenght", probed)
-    assert not [e for e in _errs(probed_tpl) if e.code.value == "unknown_jinja_filter"]
+    assert _has(_items("12", tmp_path), "unknown_jinja_filter", "error", "lenght")
+    probed_tpl = _text("12").replace("lenght", probed)
+    assert not [c for c, s, m in fsrpb_items(probed_tpl, _SLIM_DB) if c == "unknown_jinja_filter"]
 
 
 def test_decision_on_unknown_type_stays_a_warning():
-    # Row 13 keeps warning when the render type is not provably a non-bool.
-    text = R13.replace("count: 0", 'count: "{{ vars.lookup_result }}"')
-    items = _errs(text)
-    assert not [e for e in items if e.severity == "error" and e.code.value == "non_boolean_condition"]
+    text = _text("13").replace("count: 0", 'count: "{{ vars.lookup_result }}"')
+    items = fsrpb_items(text, _SLIM_DB)
+    assert not [i for i in items if i[1] == "error" and i[0] == "non_boolean_condition"]
 
 
 def test_undefined_name_far_from_any_defined_name_stays_a_warning():
-    # Row 07 is a near-miss of `steps` (an error). An unrelated undefined name is not a typo.
-    text = R07.replace("stepz", "zqxv")
-    items = _errs(text)
-    assert not [e for e in items if e.severity == "error" and "zqxv" in e.message]
-
-
-# --- catalog cases: an in-test warmed box catalog, plus the same case on a generic one ---
-
-def test_iso_literal_into_box_datetime_field_is_error(tmp_path):
-    assert _has(_errs(R04, _box_catalog(tmp_path)), "bad_value", "error", "ISO")
-
-
-def test_iso_literal_into_generic_datetime_field_is_warning(tmp_path):
-    items = _errs(R04, _generic_catalog(tmp_path))
-    assert not _has(items, "bad_value", "error", "ISO")
-
-
-def test_epoch_ms_into_box_datetime_field_is_error(tmp_path):
-    assert _has(_errs(R05, _box_catalog(tmp_path)), "bad_value", "error", "MILLISECONDS")
+    text = _text("07").replace("stepz", "zqxv")
+    items = fsrpb_items(text, _SLIM_DB)
+    assert not [i for i in items if i[1] == "error" and "zqxv" in i[2]]
 
 
 def test_unknown_record_field_is_error_on_box_catalog(tmp_path):
@@ -626,7 +163,7 @@ def test_unknown_record_field_is_error_on_box_catalog(tmp_path):
         _db_override,
         _per_step_schema_checks,
     )
-    coll, _ = parse_yaml(R10)
+    coll, _ = parse_yaml(_text("10"))
     with _db_override(str(_box_catalog(tmp_path))):
         issues = _per_step_schema_checks(coll)
     assert any(i["code"] == "unknown_record_field" and i["severity"] == "error" for i in issues), issues
@@ -637,7 +174,7 @@ def test_unknown_record_field_is_warning_on_generic_catalog(tmp_path):
         _db_override,
         _per_step_schema_checks,
     )
-    coll, _ = parse_yaml(R10)
+    coll, _ = parse_yaml(_text("10"))
     with _db_override(str(_generic_catalog(tmp_path))):
         issues = _per_step_schema_checks(coll)
     hits = [i for i in issues if i["code"] == "unknown_record_field"]
@@ -649,20 +186,109 @@ def test_missing_required_record_field_is_error_on_box_catalog(tmp_path):
         _db_override,
         _per_step_schema_checks,
     )
-    coll, _ = parse_yaml(R19)
+    coll, _ = parse_yaml(_text("19"))
     with _db_override(str(_box_catalog(tmp_path))):
         issues = _per_step_schema_checks(coll)
     assert any(i["code"] == "required_record_field_missing" and i["severity"] == "error" for i in issues), issues
 
 
+def test_iso_literal_into_box_datetime_field_is_error(tmp_path):
+    assert _has(_items("04", tmp_path), "bad_value", "error", "ISO")
+
+
+def test_iso_literal_into_generic_datetime_field_is_warning(tmp_path):
+    items = fsrpb_items(_text("04"), _generic_catalog(tmp_path))
+    assert not _has(items, "bad_value", "error", "ISO")
+
+
+def test_epoch_ms_into_box_datetime_field_is_error(tmp_path):
+    assert _has(_items("05", tmp_path), "bad_value", "error", "MILLISECONDS")
+
+
 def test_primitive_epoch_filter_on_box_datetime_field_is_error(tmp_path):
-    assert _has(_errs(R16B, _box_catalog(tmp_path)), "bad_value", "error", "primitive")
+    assert _has(_items("16b", tmp_path), "bad_value", "error", "primitive")
 
 
-def test_primitive_iso_filter_on_box_datetime_field_stays_clean(tmp_path):
-    assert not [e for e in _errs(R16, _box_catalog(tmp_path)) if e.severity == "error"]
+# --- the verdict logic the live runner shares with this file ---------------------------------
+
+def _case(kind="slip", *, sev="error", code="bad_value", outcome="fails", error="boom", rb=None):
+    fs = FsrpbExpect(code=code, severity=sev, needle=None, catalog="packaged")
+    lv = LiveExpect(outcome=outcome, error=error, readback=rb)
+    return Case(id="x", title="t", kind=kind, bug_class="c", fsrpb=fs, live=lv,
+                proven_on="8.0.1", notes="", path=Path("x.yaml"), doc={})
 
 
-@needs_box
-def test_picklist_value_missing_is_error_on_box_catalog():
-    assert _has(_errs(R11, Path(_BOX_DB)), "bad_value", "error", "not in picklist")
+def test_fsrpb_state_error_needs_an_error_not_a_warning():
+    c = _case(sev="error", code="bad_value")
+    assert fsrpb_state(c, [("bad_value", "error", "m")]) == "CAUGHT"
+    assert fsrpb_state(c, [("bad_value", "warning", "m")]) == "SLIPS"
+    assert fsrpb_state(c, []) == "SLIPS"
+
+
+def test_fsrpb_state_open_gap_flips_to_caught_when_a_check_lands():
+    c = _case(sev="none", code=None)
+    assert fsrpb_state(c, []) == "SLIPS"
+
+
+def test_control_is_clean_only_without_error_findings():
+    ctl = _case(kind="control", sev="none", code=None, outcome="passes", error=None)
+    assert fsrpb_state(ctl, []) == "CLEAN"
+    assert fsrpb_state(ctl, [("x", "error", "m")]) == "BLOCKED"
+    assert verdict(ctl, fsrpb="CLEAN", live=live_state(ctl, observed="passes")) == "CONTROL OK"
+    assert verdict(ctl, fsrpb="BLOCKED", live="PASSES LIVE") == "CONTROL BROKEN"
+    assert verdict(ctl, fsrpb="CLEAN", live="FAILS LIVE") == "CONTROL BROKEN"
+
+
+def test_live_state_fails_matches_error_text():
+    c = _case(outcome="fails", error="built-in method")
+    assert live_state(c, observed="fails", error_text="x built-in method items") == "STILL FAILS LIVE"
+    assert live_state(c, observed="fails", error_text="other") == "FAILS DIFFERENTLY"
+    assert live_state(c, observed="passes") == "NO LONGER FAILS (FSR changed)"
+
+
+def test_observe_silent_readback_value_and_absent_record():
+    rb = Readback(record="r", field="description", expect="built-in method")
+    c = _case(outcome="silent", error=None, rb=rb)
+    assert observe(c, run_status="finished", readback_found=True,
+                   readback_value="values: <built-in method values>") == "silent"
+    assert observe(c, run_status="finished", readback_found=True, readback_value="ok") == "passes"
+    assert observe(c, run_status="failed") == "fails"
+    absent = Readback(record="r", field="description", expect=None)
+    c2 = _case(outcome="silent", error=None, rb=absent)
+    assert observe(c2, run_status="finished", readback_found=False) == "silent"
+    assert live_state(c2, observed="silent") == "STILL FAILS LIVE"
+
+
+def test_unobserved_slip_reports_not_observable_unless_it_fails():
+    c = _case(outcome="unobserved", error=None)
+    assert live_state(c, observed="passes") == "NOT OBSERVABLE"
+    assert live_state(c, observed="fails") == "FAILS DIFFERENTLY"
+
+
+def test_correct_readback_is_bug_live_when_the_value_is_missing():
+    rb = Readback(record="r", field="description", expect="readback=[hello]", correct=True)
+    c = _case(outcome="silent", error=None, rb=rb)
+    assert observe(c, run_status="finished", readback_found=True,
+                   readback_value="readback=[hello]") == "passes"
+    assert observe(c, run_status="finished", readback_found=True,
+                   readback_value="readback=[]") == "silent"
+    assert observe(c, run_status="finished", readback_found=False) == "silent"
+
+
+def test_fsrpb_state_refused_push_counts_as_caught():
+    c = _case(sev="error", code="bad_value")
+    assert fsrpb_state(c, [], push_refused=True) == "CAUGHT"
+
+
+def test_every_silent_slip_has_a_readback_or_a_companion():
+    for c in CASES.values():
+        if c.kind == "slip" and c.live.outcome == "silent":
+            assert c.live.readback is not None or c.live.via is not None, c.id
+        if c.live.via is not None:
+            assert c.live.via in CASES and CASES[c.live.via].live.readback is not None, c.id
+
+
+def test_no_slip_is_judged_not_observable_when_it_has_a_readback():
+    for c in CASES.values():
+        if c.kind == "slip" and (c.live.readback is not None or c.live.via is not None):
+            assert c.live.outcome != "unobserved", c.id

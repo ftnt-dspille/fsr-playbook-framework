@@ -1,0 +1,43 @@
+probe:
+  id: H24
+  title: dotted set_variable key read with attribute syntax
+  kind: slip
+  bug_class: vars-key-dotted
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H24 readback
+      field: description
+      expect: v=[]
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H24 dotted_key
+description: dotted key
+visible: true
+playbooks:
+- name: FSRPB Probe H24 dotted_key
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make dotted
+  - name: Make dotted
+    type: set_variable
+    next: Write readback
+    vars:
+      a.b: 7
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H24 readback
+      description: v=[{{ vars.a.b }}]
+    step_variables: []
+  - name: Done
+    type: end

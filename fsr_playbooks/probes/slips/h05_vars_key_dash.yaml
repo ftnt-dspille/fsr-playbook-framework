@@ -1,0 +1,40 @@
+probe:
+  id: H05
+  title: dash in a set_variable key
+  kind: slip
+  bug_class: vars-key-dash
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: fails
+    error: null
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H05 key_dash
+description: dash in a var name
+visible: true
+playbooks:
+- name: FSRPB Probe H05 key_dash
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make key
+  - name: Make key
+    type: set_variable
+    next: Write readback
+    vars:
+      my-key: v
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H05 readback
+      description: value=[{{ vars.my-key }}]
+    step_variables: []
+  - name: Done
+    type: end

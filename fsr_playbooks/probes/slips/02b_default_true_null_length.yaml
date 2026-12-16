@@ -1,0 +1,35 @@
+probe:
+  id: 02b
+  title: default('', true) covers a present null (control)
+  kind: control
+  bug_class: jinja-default-null
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: passes
+  proven_on: 8.0.1-6095
+  notes: default with the boolean flag also replaces null.
+collection: FSRPB Probe 02b Default True Null Length
+description: CONTROL -- default('', true) covers a present null.
+visible: true
+playbooks:
+  - name: FSRPB Probe 02b Default True Null Length
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make tags
+      - name: Make tags
+        type: set_variable
+        next: Count tags
+        vars:
+          tags: null
+      - name: Count tags
+        type: set_variable
+        next: Done
+        vars:
+          tag_count: "{{ vars.tags | default('', true) | length }}"
+      - name: Done
+        type: end

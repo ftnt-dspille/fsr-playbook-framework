@@ -195,7 +195,11 @@ CHECK_NOTES: dict[str, str] = {
 }
 
 # Known dict-form codes that are not ErrorCode members (issue dicts).
-DICT_ONLY_NOTES: dict[str, str] = {}
+DICT_ONLY_NOTES: dict[str, str] = {
+    # Not a check: a Jinja2 engine constructed by a module (the engine table in the Jinja section, and
+    # module-level environments in the lint). The row says which engine renders, and whether it sandboxes.
+    "Environment": "Not a check: a Jinja2 engine the module renders with (no sandbox), not a diagnostic.",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -1052,8 +1056,8 @@ def describe(s: Site) -> str:
 # Rendering
 # ---------------------------------------------------------------------------
 TABLE_HEAD = (
-    "| Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Landed |\n"
-    "|---|---|---|---|---|---|---|---|---|---|---|"
+    "| Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Live | Landed |\n"
+    "|---|---|---|---|---|---|---|---|---|---|---|---|"
 )
 
 _COVERAGE_LABEL = {
@@ -1068,6 +1072,117 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
+PROVEN_JSON = REPO / PKG / "probes" / "proven_live.json"
+_PROVEN: dict[str, object] = {"rows": [], "cases": {}, "loaded": False}
+
+
+def _load_proven() -> None:
+    """The live results committed as fsr_playbooks/probes/proven_live.json, joined with the corpus
+    metadata (bug class, the offline finding fsrpb must give). Empty when nothing is committed."""
+    import json
+
+    if _PROVEN["loaded"]:
+        return
+    _PROVEN["loaded"] = True
+    if not PROVEN_JSON.exists():
+        return
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from fsr_playbooks.probes import load_cases
+
+    _PROVEN["rows"] = json.loads(PROVEN_JSON.read_text()).get("cases", [])
+    _PROVEN["cases"] = {c.id: c for c in load_cases()}
+
+
+def live_probe_ids(s: Site) -> list[str]:
+    """Probe ids whose live result proves this check: the probe failed live as recorded, and fsrpb
+    catches it with this code. Matched by code: a code shared by many sites lists its probes on each."""
+    _load_proven()
+    cases = _PROVEN["cases"]
+    out: list[str] = []
+    for r in _PROVEN["rows"]:  # type: ignore[union-attr]
+        case = cases.get(r["id"])
+        if case is None or case.fsrpb.code != s.code or r.get("fsrpb") != "CAUGHT":
+            continue
+        if r.get("live") == "STILL FAILS LIVE":
+            out.append(r["id"])
+    return out
+
+
+def live_cell(s: Site) -> str:
+    ids = live_probe_ids(s)
+    return ", ".join(f"`{i}`" for i in ids) if ids else "--"
+
+
+def _is_confirmed_gap(r: dict) -> bool:
+    """A slip that fsrpb lets pass and that breaks live (fails, or stores a wrong value)."""
+    return (r.get("kind") == "slip" and r.get("fsrpb") == "SLIPS"
+            and r.get("live") in ("STILL FAILS LIVE", "FAILS DIFFERENTLY"))
+
+
+def render_proven() -> list[str]:
+    """The Proven live section: every probe with its live result and the check that catches it."""
+    _load_proven()
+    rows = _PROVEN["rows"]  # type: ignore[assignment]
+    cases = _PROVEN["cases"]  # type: ignore[assignment]
+    lines: list[str] = []
+    w = lines.append
+    w("## Proven live")
+    w("")
+    if not rows:
+        w("No live results are committed yet (`fsr_playbooks/probes/proven_live.json`).")
+        w("")
+        return lines
+    versions = sorted({str(r.get("proven_on") or "?") for r in rows})
+    w(
+        "Each probe is a playbook under `fsr_playbooks/probes/slips/` that FortiSOAR accepts and that "
+        "misbehaves at run time. `fsrpb slip-probe --instance <name>` runs them on a box and records "
+        "the live result. The table below is the committed record of the last live run. FortiSOAR "
+        f"build{'s' if len(versions) > 1 else ''}: {', '.join(versions)}."
+    )
+    w("")
+    gaps = [r for r in rows if _is_confirmed_gap(r)]
+    w(
+        f"{len(rows)} probes; {len(gaps)} confirmed open gap(s): fsrpb lets the playbook pass and the "
+        "box breaks at run time or stores a wrong value. A gap has no catching check: it is listed for "
+        "the fix, not in the Live column above. A probe that no longer fails on this build stays as a "
+        "documented case (FSR accepts it)."
+    )
+    w("")
+    w("| Probe | Kind | Bug class | Live result | Verdict | Catching check | FSR build |")
+    w("|---|---|---|---|---|---|---|")
+    for r in rows:
+        case = cases.get(r["id"])
+        if r.get("readback"):
+            rb = r["readback"]
+            live = (
+                f"`{rb['field']}` = `{rb['value']}`" if rb.get("found")
+                else "record absent"
+            )
+        else:
+            live = _cell(str(r.get("error_text") or r.get("run_status") or "--")[:160])
+            live = f"`{live}`" if live != "--" else live
+        if case is not None and case.fsrpb.code and r.get("fsrpb") == "CAUGHT":
+            n = sum(1 for sx in _SITES_FOR_RENDER if sx.code == case.fsrpb.code)
+            catch = f"`{case.fsrpb.code}` ({case.fsrpb.severity}); {n} site(s) share the code"
+        elif r.get("kind") == "control":
+            catch = "control (no finding expected)"
+        elif _is_confirmed_gap(r):
+            catch = "**open gap**: no check emits this"
+        else:
+            catch = "not caught; FSR accepts it on this build (no gap)"
+        w(
+            f"| `{r['id']}` {_cell(case.title if case else '')} | {r.get('kind')} | "
+            f"{_cell(r.get('bug_class') or '')} | {live} | {_cell(str(r.get('verdict') or '--'))} | "
+            f"{catch} | {r.get('proven_on') or '?'} |"
+        )
+    w("")
+    return lines
+
+
+_SITES_FOR_RENDER: list[Site] = []
+
+
 def row(s: Site) -> str:
     site = f"`{s.relpath.replace(PKG + '/', '')}::{s.func}`"
     code = f"`{s.code}`" + (f" ({s.enum})" if s.enum and s.enum != s.code else "")
@@ -1079,7 +1194,7 @@ def row(s: Site) -> str:
     return (
         f"| {site} | {s.line} | {code} | {check} | {s.severity} | {s.group or '--'} | "
         f"{s.needs} | {_cell(s.message) or '--'} | {_cell(describe(s)) or '**no note**'} | "
-        f"{_COVERAGE_LABEL[s.coverage]} | {s.landed} |"
+        f"{_COVERAGE_LABEL[s.coverage]} | {live_cell(s)} | {s.landed} |"
     )
 
 
@@ -1235,6 +1350,8 @@ def render(inv: Inventory) -> str:
     w("")
     lines_extra = render_extra(inv)
     lines.extend(lines_extra)
+    _SITES_FOR_RENDER[:] = sites
+    lines.extend(render_proven())
     w("## Scope")
     w("")
     w(
@@ -1321,6 +1438,7 @@ TYPE_FN_RE = re.compile(
 
 # Hand notes: what each module checks, and what it compares the result to.
 RENDER_NOTES: dict[str, str] = {
+    "compiler/jinja_traps.py": "Lint-time Jinja traps: renders a few snippets against a local engine to flag the ones the FSR engine would fail on (PR #50).",
     "compiler/jinja_render.py": "No render. AST scan of bare names; flags names not in Jinja builtins, FSR globals or locals.",
     "compiler/jinja_checks.py": "No render. Parses each template (syntax) and checks filter and test names against the packaged registry.",
     "compiler/validator.py": "No render. Parses templates to read the vars.* paths they reference (for the route and undefined-name checks).",

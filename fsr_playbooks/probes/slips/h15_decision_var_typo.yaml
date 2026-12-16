@@ -1,0 +1,62 @@
+probe:
+  id: H15
+  title: decision variable typo takes the other branch
+  kind: slip
+  bug_class: decision-var-typo
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H15 readback
+      field: description
+      expect: verdict=[yes]
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H15 branch_typo
+description: typo in a decision var
+visible: true
+playbooks:
+- name: FSRPB Probe H15 branch_typo
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make ready
+  - name: Make ready
+    type: set_variable
+    next: Branch
+    vars:
+      is_ready: true
+  - name: Branch
+    type: decision
+    conditions:
+    - display: 'yes'
+      when: '{{ vars.is_reddy }}'
+      next: Mark yes
+    - display: 'no'
+      when: '{{ not vars.is_reddy }}'
+      next: Mark no
+  - name: Mark yes
+    type: set_variable
+    next: Write readback
+    vars:
+      verdict: 'yes'
+  - name: Mark no
+    type: set_variable
+    next: Write readback
+    vars:
+      verdict: 'no'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H15 readback
+      description: verdict=[{{ vars.verdict }}]
+    step_variables: []
+  - name: Done
+    type: end

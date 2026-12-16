@@ -1,0 +1,45 @@
+probe:
+  id: '01'
+  title: for_each over dict.items (bare attribute)
+  kind: slip
+  bug_class: jinja-attribute-shadowing
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: METHOD
+  live:
+    outcome: fails
+    error: built-in method items
+  proven_on: 8.0.1-6095
+  notes: dict.items resolves to the dict method before the key; the loop gets a method object.
+collection: FSRPB Probe 01 Dict Items
+description: for_each over dict.items (bare attribute) -- BEFORE case.
+visible: true
+playbooks:
+  - name: FSRPB Probe 01 Dict Items
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make lookup
+      - name: Make lookup
+        type: set_variable
+        next: Create per key
+        vars:
+          lookup:
+            alpha: 1
+            beta: 2
+      - name: Create per key
+        type: create_record
+        for_each:
+          item: "{{ vars.lookup.items }}"
+          parallel: false
+          condition: ""
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 01 item {{ vars.item }}"
+          description: "slip 01 marker"
+        step_variables: []

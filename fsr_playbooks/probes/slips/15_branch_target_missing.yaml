@@ -1,0 +1,36 @@
+probe:
+  id: '15'
+  title: decision branch points at a step that does not exist
+  kind: slip
+  bug_class: branch-target-missing
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: unknown_next_step
+    needle: Stamp yes
+  live:
+    outcome: fails
+  proven_on: 8.0.1-6095
+  notes: decision branch points at a step name that does not exist.
+collection: FSRPB Probe 15 Branch Target Missing
+description: decision branch points at a step name that does not exist.
+visible: true
+playbooks:
+- name: FSRPB Probe 15 Branch Target Missing
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Branch
+  - name: Branch
+    type: decision
+    conditions:
+    - display: true
+      when: '{{ true }}'
+      next: Stamp yes
+    - display: false
+      when: '{{ false }}'
+      next: Done
+  - name: Done
+    type: end

@@ -1,0 +1,35 @@
+probe:
+  id: H23
+  title: non-ISO date string into a datetime field
+  kind: slip
+  bug_class: datetime-field-format
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: unobserved
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H23 datetime_fmt
+description: date format
+visible: true
+playbooks:
+- name: FSRPB Probe H23 datetime_fmt
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make alert
+  - name: Make alert
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H23 marker
+      description: marker H23
+      eventTime: '2026-12-16 10:00:00'
+    step_variables: []
+  - name: Done
+    type: end

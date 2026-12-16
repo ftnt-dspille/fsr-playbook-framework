@@ -1,0 +1,51 @@
+probe:
+  id: H19
+  title: ignore_errors then read the failed step
+  kind: slip
+  bug_class: ignore-errors-read
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: Bad_create
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H19 readback
+      field: description
+      expect: id=[]
+  proven_on: 8.0.1-6095
+  notes: readback of a create_record result's .data['@id'] under ignore_errors; the failed step has no id.
+collection: FSRPB Probe H19 ignore_errors
+description: ignore then read
+visible: true
+playbooks:
+- name: FSRPB Probe H19 ignore_errors
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Bad create
+  - name: Bad create
+    type: create_record
+    next: Write readback
+    module: alerts
+    operation: Replace
+    ignore_errors: true
+    fields:
+      name: FSRPB Probe H19 marker
+      description: bad
+      severity: Bogus Level
+    step_variables: []
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H19 readback
+      description: id=[{{ vars.steps.Bad_create.data['@id'] }}]
+    step_variables: []
+  - name: Done
+    type: end

@@ -1,0 +1,47 @@
+probe:
+  id: 01b
+  title: for_each over a list of dicts (control)
+  kind: control
+  bug_class: jinja-attribute-shadowing
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: passes
+  proven_on: 8.0.1-6095
+  notes: 'the workaround: iterate a list of key/value dicts.'
+collection: FSRPB Probe 01b Dict Items Called
+description: CONTROL -- same for_each over a plain list of dicts (the workaround). Should pass.
+visible: true
+playbooks:
+  - name: FSRPB Probe 01b Dict Items Called
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make lookup
+      - name: Make lookup
+        type: set_variable
+        next: Create per key
+        vars:
+          lookup:
+            alpha: 1
+            beta: 2
+          pairs:
+            - key: alpha
+              value: 1
+            - key: beta
+              value: 2
+      - name: Create per key
+        type: create_record
+        for_each:
+          item: "{{ vars.pairs }}"
+          parallel: false
+          condition: ""
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 01b item {{ vars.item.key }}"
+          description: "slip 01b marker"
+        step_variables: []

@@ -1,0 +1,43 @@
+probe:
+  id: H07
+  title: int filter on a non-numeric string
+  kind: slip
+  bug_class: jinja-int-nonnumeric
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H07 readback
+      field: description
+      expect: n=[abc]
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H07 int_filter
+description: int on a word
+visible: true
+playbooks:
+- name: FSRPB Probe H07 int_filter
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make s
+  - name: Make s
+    type: set_variable
+    next: Write readback
+    vars:
+      s: abc
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H07 readback
+      description: n=[{{ vars.s | int }}]
+    step_variables: []
+  - name: Done
+    type: end

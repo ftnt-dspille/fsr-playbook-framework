@@ -1,0 +1,36 @@
+probe:
+  id: '19'
+  title: create_record omits a required field (name)
+  kind: slip
+  bug_class: required-record-field
+  fsrpb:
+    severity: error
+    catalog: box
+    code: required_record_field_missing
+    needle: name
+  live:
+    outcome: fails
+    error: should not be blank
+  proven_on: 8.0.1-6095
+  notes: a required field left out of create_record.
+collection: FSRPB Probe 19 Required Record Field Missing
+description: create_record omits alerts.name, a required field (verify-only check; #222 push-path probe).
+visible: true
+playbooks:
+  - name: FSRPB Probe 19 Required Record Field Missing
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make alert
+      - name: Make alert
+        type: create_record
+        next: Done
+        module: alerts
+        operation: Replace
+        fields:
+          description: "slip 19 marker"
+        step_variables: []
+      - name: Done
+        type: end

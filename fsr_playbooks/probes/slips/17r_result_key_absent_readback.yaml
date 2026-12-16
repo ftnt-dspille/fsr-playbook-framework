@@ -1,0 +1,52 @@
+probe:
+  id: 17r
+  title: connector result key typo written to a record
+  kind: slip
+  bug_class: result-key-typo
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe 17r readback
+      field: description
+      expect: readback=[1]
+      correct: true
+  proven_on: 8.0.1-6095
+  notes: connector result key typo (itme) renders empty on 8.0.1-6095; bug live when the stored value is not 1.
+collection: FSRPB Probe 17r Result Key Absent Readback
+description: Readback variant of 17 -- writes the missing-key value into a record so the stored value is observable.
+visible: true
+playbooks:
+- name: FSRPB Probe 17r Result Key Absent Readback
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Parse xml
+  - name: Parse xml
+    type: connector
+    next: Read value
+    connector: cyops_utilities
+    operation: xml_to_dictionary
+    config: ''
+    params:
+      xml: <root><item>1</item></root>
+  - name: Read value
+    type: set_variable
+    next: Write readback
+    vars:
+      item_value: '{{ vars.steps.Parse_xml.data.root.itme | string }}'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 17r readback
+      description: readback=[{{ vars.item_value }}]
+    step_variables: []
+  - name: Done
+    type: end

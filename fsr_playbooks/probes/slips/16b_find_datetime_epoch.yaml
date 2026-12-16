@@ -1,0 +1,53 @@
+probe:
+  id: 16b
+  title: find_record datetime filter with epoch seconds as a primitive
+  kind: slip
+  bug_class: find-datetime-filter
+  fsrpb:
+    severity: error
+    catalog: box
+    code: bad_value
+    needle: primitive
+  live:
+    outcome: fails
+    error: Internal Server Error
+  proven_on: 8.0.1-6095
+  notes: an epoch primitive on a datetime field gets a 400 from the query API.
+collection: FSRPB Probe 16b Find Datetime Epoch
+description: CONTROL -- same find with the epoch seconds value.
+visible: true
+playbooks:
+  - name: FSRPB Probe 16b Find Datetime Epoch
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make alert
+      - name: Make alert
+        type: create_record
+        next: Find by time
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 16b marker"
+          description: "slip 16b marker"
+          eventTime: 1767225600
+        step_variables: []
+      - name: Find by time
+        type: find_record
+        next: Read first
+        module: alerts
+        filters:
+          - type: primitive
+            field: eventTime
+            value: 1767225600
+            operator: eq
+            _operator: eq
+      - name: Read first
+        type: set_variable
+        next: Done
+        vars:
+          found_name: "{{ vars.steps.Find_by_time[0]['name'] }}"
+      - name: Done
+        type: end

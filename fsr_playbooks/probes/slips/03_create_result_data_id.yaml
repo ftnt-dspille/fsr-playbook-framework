@@ -1,0 +1,43 @@
+probe:
+  id: '03'
+  title: create_record result read as .data['@id']
+  kind: slip
+  bug_class: result-shape-guess
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: .data
+  live:
+    outcome: silent
+    via: 03r
+    readback: null
+  proven_on: 8.0.1-6095
+  notes: 'silent: create_record .data[''@id''] is empty, so the playbook variable is empty. Judged by its readback companion 03r.'
+collection: FSRPB Probe 03 Create Result Data Id
+description: create_record result read as .data['@id'].
+visible: true
+playbooks:
+- name: FSRPB Probe 03 Create Result Data Id
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make alert
+  - name: Make alert
+    type: create_record
+    next: Read id
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 03 marker
+      description: slip 03 marker
+    step_variables: []
+  - name: Read id
+    type: set_variable
+    next: Done
+    vars:
+      new_id: '{{ vars.steps.Make_alert.data[''@id''] }}'
+  - name: Done
+    type: end

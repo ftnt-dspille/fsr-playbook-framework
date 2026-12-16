@@ -1,0 +1,50 @@
+probe:
+  id: '16'
+  title: find_record datetime filter as an ISO primitive (control)
+  kind: control
+  bug_class: find-datetime-filter
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: passes
+  proven_on: 8.0.1-6095
+  notes: the ISO primitive filter runs.
+collection: FSRPB Probe 16 Find Datetime Primitive
+description: find_record filter on a datetime field sent as an ISO primitive value.
+visible: true
+playbooks:
+  - name: FSRPB Probe 16 Find Datetime Primitive
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make alert
+      - name: Make alert
+        type: create_record
+        next: Find by time
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 16 marker"
+          description: "slip 16 marker"
+          eventTime: 1767225600
+        step_variables: []
+      - name: Find by time
+        type: find_record
+        next: Read first
+        module: alerts
+        filters:
+          - type: primitive
+            field: eventTime
+            value: "2026-01-01T00:00:00Z"
+            operator: eq
+            _operator: eq
+      - name: Read first
+        type: set_variable
+        next: Done
+        vars:
+          found_name: "{{ vars.steps.Find_by_time[0]['name'] }}"
+      - name: Done
+        type: end

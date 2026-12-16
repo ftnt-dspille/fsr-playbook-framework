@@ -905,6 +905,15 @@ def cmd_push(args: argparse.Namespace) -> int:
     result = compile_yaml(text, Path(args.db))
     if not result.ok:
         result = _autowarm_and_recompile(text, args, result)
+    if not result.ok and getattr(args, "allow_compile_errors", False) and result.ir is not None:
+        # slip-probe only: a case fsrpb blocks is pushed anyway, so it can be run live.
+        from fsr_playbooks.compiler.emitter import emit
+        from fsr_playbooks.compiler.pipeline import CompileResult
+        blocking = [e for e in result.errors if e.severity != "warning"]
+        print(f"allow-compile-errors: pushing with {len(blocking)} blocking finding(s)", file=sys.stderr)
+        result = CompileResult(fsr_json=emit(result.ir),
+                               errors=[e for e in result.errors if e.severity == "warning"],
+                               ir=result.ir)
     if not result.ok:
         _print_errors(result.errors)
         return 1
@@ -5950,6 +5959,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "via the FSR UI after your last pull). Without this "
                          "flag, replace mode refuses to purge when drift is "
                          "detected, preventing a silent clobber of UI edits.")
+    sp.add_argument("--allow-compile-errors", action="store_true",
+                    help="slip-probe only: push a playbook that fsrpb blocks, so a known-bad case "
+                         "can be run live. Not for real pushes.")
     sp.add_argument("--skip-connector-check", action="store_true",
                     help="skip the live connector-installation preflight "
                          "(warnings only by default). Use when pushing to a "
@@ -6560,6 +6572,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     from provision_connector import add_parser as _add_provision_parser
     _add_provision_parser(sub)
+
+    from slip_probe import add_parser as _add_slip_probe_parser
+    _add_slip_probe_parser(sub)
 
     return p
 

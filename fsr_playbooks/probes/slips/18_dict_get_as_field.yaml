@@ -1,0 +1,46 @@
+probe:
+  id: '18'
+  title: dict .get and .values used as attributes
+  kind: slip
+  bug_class: dict-method-as-field
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: values
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe 18 marker
+      field: description
+      expect: built-in method
+  proven_on: 8.0.1-6095
+  notes: the dict method object is rendered into the record description.
+collection: FSRPB Probe 18 Dict Get As Field
+description: .get (and .values) used as a plain attribute on a dict, written to a record.
+visible: true
+playbooks:
+  - name: FSRPB Probe 18 Dict Get As Field
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make lookup
+      - name: Make lookup
+        type: set_variable
+        next: Make alert
+        vars:
+          lookup:
+            alpha: 1
+      - name: Make alert
+        type: create_record
+        next: Done
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 18 marker"
+          description: "values: {{ vars.lookup.values }} get: {{ vars.lookup.get }}"
+        step_variables: []
+      - name: Done
+        type: end

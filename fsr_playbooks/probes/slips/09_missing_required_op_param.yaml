@@ -1,0 +1,34 @@
+probe:
+  id: 09
+  title: connector operation without its required parameter
+  kind: slip
+  bug_class: connector-missing-required-param
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: missing_field
+    needle: xml
+  live:
+    outcome: fails
+  proven_on: 8.0.1-6095
+  notes: connector operation without its required parameter.
+collection: FSRPB Probe 09 Missing Required Op Param
+description: connector operation without its required xml parameter.
+visible: true
+playbooks:
+- name: FSRPB Probe 09 Missing Required Op Param
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Parse xml
+  - name: Parse xml
+    type: connector
+    next: Done
+    connector: cyops_utilities
+    operation: xml_to_dictionary
+    config: ''
+    params: {}
+  - name: Done
+    type: end

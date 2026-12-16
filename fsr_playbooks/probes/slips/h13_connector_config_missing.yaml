@@ -1,0 +1,34 @@
+probe:
+  id: H13
+  title: connector config name does not exist
+  kind: slip
+  bug_class: connector-config-missing
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: fails
+    error: null
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H13 config_missing
+description: missing config
+visible: true
+playbooks:
+- name: FSRPB Probe H13 config_missing
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Parse
+  - name: Parse
+    type: connector
+    next: Done
+    connector: cyops_utilities
+    operation: xml_to_dictionary
+    config: no_such_config_fsrpb
+    params:
+      xml: <a>1</a>
+  - name: Done
+    type: end
