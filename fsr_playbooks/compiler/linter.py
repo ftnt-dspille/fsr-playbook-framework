@@ -871,6 +871,9 @@ def _check_tojson_booleans(s: Step, pi: int, si: int) -> CompileError | None:
 # is the part the catalog must know (the value is checked by the picklist validators).
 _PICKLIST_NAME_FILTER = re.compile(r"""['"]([^'"\n]{1,120})['"]\s*\|\s*picklist\s*\(""")
 _PICKLIST_NAME_CALL = re.compile(r"""picklist\s*\(\s*['"]([^'"\n]{1,120})['"]\s*,""")
+_PICKLIST_FILTER_PAIR = re.compile(
+    r"""['"]([^'"\n]{1,120})['"]\s*\|\s*picklist\s*\(\s*['"]([^'"\n]{1,120})['"]""")
+_YAML_COMMENT_LINE = re.compile(r"(?m)^\s*#.*$")
 
 
 def _near_picklist_names(name: str, known: list[str]) -> list[str]:
@@ -904,9 +907,16 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
     """
     if not db_path:
         return []
+    # A comment is not run: quoting an old or wrong form in one must not fail the compile.
+    text = _YAML_COMMENT_LINE.sub("", text)
+    piped_item = {m.group(1): m.group(2) for m in _PICKLIST_FILTER_PAIR.finditer(text)}
     found: list[str] = []
     for rx in (_PICKLIST_NAME_FILTER, _PICKLIST_NAME_CALL):
         for m in rx.finditer(text):
+            # `'List' | picklist('Value', ...)`: the call pattern would read the
+            # VALUE as a list name; the filter pattern already took the name.
+            if rx is _PICKLIST_NAME_CALL and text[:m.start()].rstrip().endswith("|"):
+                continue
             if m.group(1) not in found:
                 found.append(m.group(1))
     if not found:
@@ -929,6 +939,20 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
     errs: list[CompileError] = []
     for name in found:
         if name in known_set:
+            continue
+        item = piped_item.get(name)
+        if item in known_set:
+            # `'Critical' | picklist('Severity')`: the item is piped where the list name goes.
+            errs.append(CompileError(
+                code=ErrorCode.BAD_VALUE,
+                severity="error" if strict else "warning",
+                message=(f"picklist filter reversed: {name!r} is an item, {item!r} is the list. The list name is "
+                         f"piped in and the item is the argument; as written it renders null at run time"),
+                path=f"picklist({item!r})",
+                near=item,
+                suggestion=f"write '{item}' | picklist('{name}')",
+                check="picklist_name_drift",
+            ))
             continue
         near = _near_picklist_names(name, known)
         hint = (f"did you mean {' or '.join(repr(n) for n in near)}?" if near

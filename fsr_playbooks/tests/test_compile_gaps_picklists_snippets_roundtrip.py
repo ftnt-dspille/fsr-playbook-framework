@@ -268,3 +268,18 @@ def test_box_stored_no_op_with_empty_list_params_decompiles_as_end():
     out = _decompile_step(step)
     assert out["type"] == "end"
     assert "connector" not in out and "params" not in out
+
+
+def test_a_reversed_picklist_filter_says_reversed_and_gives_the_right_form(catalog):
+    _stamp_instance(catalog)
+    rev = _PICKLIST_NAME_YAML.replace("'Status' | picklist('Open')", "'Open' | picklist('AlertStatus')")
+    hits = _codes(compile_yaml(rev, catalog), "picklist_name_drift")
+    assert hits and "reversed" in hits[0].message
+    assert hits[0].suggestion == "write 'AlertStatus' | picklist('Open')"
+
+
+def test_a_picklist_form_quoted_in_a_yaml_comment_is_not_checked(catalog):
+    _stamp_instance(catalog)
+    ok_yaml = _PICKLIST_NAME_YAML.replace("'Status' | picklist('Open')", "'AlertStatus' | picklist('Open')")
+    commented = "# old form was: 'Open' | picklist('AlertStatus') and picklist('Nope', '@id')\n" + ok_yaml
+    assert not _codes(compile_yaml(commented, catalog), "picklist_name_drift")
