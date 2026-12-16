@@ -53,3 +53,37 @@ def test_undeclared_inputs_read_is_flagged_and_names_the_declaration():
         "    parameters: [marker]\n", "").replace("{{ vars.input.params.marker }}", "x")
     msgs = _warnings(text)
     assert any("`vars.inputs.marker` is filled only by a run started with inputs=" in m for m in msgs), msgs
+
+
+_PARAMS_ONLY = """collection: Probe
+visible: true
+playbooks:
+  - name: Probe
+    parameters: [marker]
+    steps:
+      - name: Start
+        type: start
+        next: Capture
+      - name: Capture
+        type: set_variable
+        vars:
+          from_inputs: "{{ vars.inputs.marker }}"
+          from_params: "{{ vars.input.params.marker }}"
+        next: Done
+      - name: Done
+        type: end
+"""
+
+
+def test_a_name_under_parameters_only_is_flagged_not_rewritten():
+    """Live: parameters-only leaves vars.input.params.<n> and vars.inputs.<n> empty; vars.<n> holds it."""
+    result = compile_yaml(_PARAMS_ONLY, _DB)
+    msgs = [e.message for e in result.errors if getattr(e, "severity", "") == "warning"]
+    assert any("listed under parameters: only" in m for m in msgs)
+    assert not any("rewritten to" in m for m in msgs)
+
+
+def test_a_module_start_still_rewrites():
+    msgs = [e.message for e in compile_yaml(_YAML, _DB).errors if getattr(e, "severity", "") == "warning"]
+    assert any("rewritten to" in m for m in msgs)
+    assert not any("listed under parameters: only" in m for m in msgs)

@@ -35,7 +35,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 - **2. Parse** (99 sites): YAML to IR (parser.parse_yaml); readiness block parsing.
 - **3. Normalize** (1 sites): Step bracket refs coerced to dotted form (step_bracket_refs).
 - **4. Lint** (23 sites): Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, picklist names, Jinja traps.
-- **5. Resolve** (177 sites): Resolver and typed args: catalog lookups, auto-rewrites, instance guard.
+- **5. Resolve** (178 sites): Resolver and typed args: catalog lookups, auto-rewrites, instance guard.
 - **6. Argument and corpus validation** (6 sites): ArgValidator and CorpusValidator against the catalog.
 - **7. Connector output rewrite** (3 sites): Warn-and-fix rewrite of connector output refs (connector_output_refs).
 - **8. Validate** (41 sites): Graph, Jinja paths, undefined vars, reserved names (validator.validate).
@@ -56,7 +56,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 2. Parse | 99 | 88 | 11 | 0 | 0 | 0 |
 | 3. Normalize | 1 | 0 | 1 | 0 | 0 | 0 |
 | 4. Lint | 23 | 2 | 13 | 4 | 4 | 0 |
-| 5. Resolve | 177 | 123 | 47 | 4 | 3 | 0 |
+| 5. Resolve | 178 | 123 | 48 | 4 | 3 | 0 |
 | 6. Argument and corpus validation | 6 | 3 | 3 | 0 | 0 | 0 |
 | 7. Connector output rewrite | 3 | 0 | 3 | 0 | 0 | 0 |
 | 8. Validate | 41 | 27 | 9 | 2 | 3 | 0 |
@@ -67,7 +67,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 13. Publish gate | 4 | 4 | 0 | 0 | 0 | 0 |
 | 14. MCP compile tools | 0 | 0 | 0 | 0 | 0 | 0 |
 | 15. Off the compile path | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Total** | **393** | | | | | **4** |
+| **Total** | **394** | | | | | **4** |
 
 ## 0. Entry
 
@@ -346,14 +346,15 @@ Resolver and typed args: catalog lookups, auto-rewrites, instance guard.
 | `compiler/resolver/picklists.py::PicklistMixin._rewrite_one_picklist_token` | 189 | `bad_value` (BAD_VALUE) | `picklist_drift` | error|warning | picklist | catalog-db | picklist value … is not in picklist … (valid: ……) | A picklist value in the YAML the box no longer has (drift between YAML and box). | check-referenced | main |
 | `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_set_var_step_refs` | 139 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.steps.….…` rewritten to `vars.…` -- set_variable outputs live at top-level vars, not under the step-output namespace. While the step-ref form also works at runtime… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_input_param_refs` | 201 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.input.…` rewritten to `vars.input.params.…` -- declared playbook parameters live under `vars.input.params.*`; the bare form evaluates to empty at runtime. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_vars_inputs_refs` | 264 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.inputs.…` rewritten to `vars.input.params.…` -- the inputs= route fills vars.inputs, but the Execute dialog, an API run with the trigger values and a parent playbo… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_vars_inputs_refs` | 273 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.inputs.…` is filled only by a run started with inputs=, not by the Execute dialog or a parent playbook's call; declare … under the start step's inputVariables (and… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._steer_manual_input_param_refs` | 345 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.input.params.…` steered to `vars.steps.….input.…` -- that value is collected by the manual input step …, not a trigger parameter. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._validate_input_param_refs` | 396 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | `vars.input.params.…` references playbook parameter …, which is not declared. Add … to the playbook's `parameters:` list (editing the open playbook: {op: add_parameter, … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._auto_coerce_timestamp_calls` | 518 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: arrow ... .timestamp() was rewritten to .int_timestamp (… use(s)); on FortiSOAR 8.0.1 timestamp is an int property and the call form fails at run time | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._auto_rename_reserved_set_var_keys` | 562 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | set_variable key … is reserved by FSR runtime; auto-renamed to …. Downstream `vars.…` references rewritten to `vars.…`. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._auto_rename_reserved_set_var_keys` | 580 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | set_variable key … is reserved by FSR runtime; auto-renamed to …. Downstream `vars.…` references rewritten to `vars.…`. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/resolver/rewriters.py::RewriterMixin._auto_rename_reserved_set_var_keys` | 607 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | set_variable key … is reserved by FSR runtime; auto-renamed to …. Downstream `vars.…` references rewritten to `vars.…`. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_vars_inputs_refs` | 287 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.inputs.…` rewritten to `vars.input.params.…` -- the inputs= route fills vars.inputs, but the Execute dialog, an API run with the trigger values and a parent playbo… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_vars_inputs_refs` | 296 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | … is listed under parameters: only, so `vars.inputs.…` reads empty on an API run, and rewriting it to `vars.input.params.…` would not help there (`vars.…` holds the valu… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_rewrite_vars_inputs_refs` | 306 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.inputs.…` is filled only by a run started with inputs=, not by the Execute dialog or a parent playbook's call; declare … under the start step's inputVariables (and… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._steer_manual_input_param_refs` | 378 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | `vars.input.params.…` steered to `vars.steps.….input.…` -- that value is collected by the manual input step …, not a trigger parameter. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._validate_input_param_refs` | 429 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | `vars.input.params.…` references playbook parameter …, which is not declared. Add … to the playbook's `parameters:` list (editing the open playbook: {op: add_parameter, … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_coerce_timestamp_calls` | 551 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: arrow ... .timestamp() was rewritten to .int_timestamp (… use(s)); on FortiSOAR 8.0.1 timestamp is an int property and the call form fails at run time | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_rename_reserved_set_var_keys` | 595 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | set_variable key … is reserved by FSR runtime; auto-renamed to …. Downstream `vars.…` references rewritten to `vars.…`. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_rename_reserved_set_var_keys` | 613 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | set_variable key … is reserved by FSR runtime; auto-renamed to …. Downstream `vars.…` references rewritten to `vars.…`. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/resolver/rewriters.py::RewriterMixin._auto_rename_reserved_set_var_keys` | 640 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | set_variable key … is reserved by FSR runtime; auto-renamed to …. Downstream `vars.…` references rewritten to `vars.…`. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/settings.py::parse_settings` | 95 | `bad_value` (BAD_VALUE) | -- | error | value | offline | settings must be a list of setting mappings | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/settings.py::parse_settings` | 105 | `bad_value` (BAD_VALUE) | -- | error | value | offline | setting must be a mapping | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/settings.py::parse_settings` | 111 | `bad_value` (BAD_VALUE) | -- | error | value | offline | unknown setting key(s) …; allowed: … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
@@ -575,7 +576,7 @@ Compiler modules not reached from compile or verify (see the Importers column).
 
 | Member | Value | Emission sites | In a disable group |
 |---|---|---|---|
-| `BAD_VALUE` | `bad_value` | 265 | value |
+| `BAD_VALUE` | `bad_value` | 266 | value |
 | `BAD_VAR_REFERENCE` | `bad_var_reference` | 1 | -- |
 | `CONNECTOR_CONFIG_MISSING` | `connector_config_missing` | 1 | connector |
 | `CONNECTOR_CONFIG_NO_DEFAULT` | `connector_config_no_default` | 1 | connector |
