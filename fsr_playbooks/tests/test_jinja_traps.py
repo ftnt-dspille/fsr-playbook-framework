@@ -149,3 +149,51 @@ def test_unpacked_targets_are_not_undefined(tpl):
 
 def test_a_real_undefined_name_still_reported():
     assert [n for n, _ in find_undefined_bare_names("{{ nope }}")] == ["nope"]
+
+
+# --- date writes judged against the module catalog ------------------------------------
+
+def _catalog_db(tmp_path, *, box: bool):
+    import sqlite3
+
+    from fsr_playbooks import _catalog_meta
+    db = tmp_path / "ref.db"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE module_fields (module_name TEXT, field_name TEXT, type TEXT)")
+        c.executemany("INSERT INTO module_fields VALUES ('alerts', ?, ?)",
+                      [("eventTime", "datetime"), ("description", "text")])
+        _catalog_meta.ensure_table(c)
+        if box:
+            _catalog_meta.record_modules_warmed(c)
+    return db
+
+
+def _lint_db(use_step: str, db) -> list[str]:
+    text = _HEAD + use_step
+    coll, errs = parse_yaml(text)
+    assert coll is not None, errs
+    return [f"{e.severity}: {e.message}" for e in lint(text, coll, db_path=db)]
+
+
+def _update_field(field: str, value: str) -> str:
+    return _update(value).replace("eventTime:", f"{field}:")
+
+
+def test_iso_into_box_datetime_field_is_error(tmp_path):
+    hits = _hits(_lint_db(_update("{{ arrow.utcnow().isoformat() }}"), _catalog_db(tmp_path, box=True)), "ISO date")
+    assert hits and hits[0].startswith("error")
+
+
+def test_iso_into_generic_catalog_datetime_field_warns(tmp_path):
+    hits = _hits(_lint_db(_update("{{ arrow.utcnow().isoformat() }}"), _catalog_db(tmp_path, box=False)), "ISO date")
+    assert hits and hits[0].startswith("warning")
+
+
+def test_iso_into_text_field_is_fine(tmp_path):
+    out = _lint_db(_update_field("description", "Seen {{ arrow.utcnow().isoformat() }}"), _catalog_db(tmp_path, box=True))
+    assert not _hits(out, "ISO date")
+
+
+def test_epoch_ms_into_box_datetime_field_is_error(tmp_path):
+    hits = _hits(_lint_db(_update("{{ arrow.utcnow().timestamp() * 1000 }}"), _catalog_db(tmp_path, box=True)), "MILLISECONDS")
+    assert hits and hits[0].startswith("error")

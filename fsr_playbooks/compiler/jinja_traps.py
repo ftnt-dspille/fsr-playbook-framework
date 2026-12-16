@@ -23,12 +23,14 @@ Each rule here is AST-based (jinja2's own parser), reads every Jinja string in a
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections.abc import Iterator
 from typing import Any
 
 from jinja2 import Environment, nodes
 from jinja2.exceptions import TemplateSyntaxError
 
+from .. import module_schema
 from .errors import CompileError, ErrorCode
 from .ir import Collection, Step
 
@@ -166,7 +168,27 @@ def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileErro
     return out
 
 
-def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None) -> list[CompileError]:
+def _date_severity(s: Step, sub: str, conn: sqlite3.Connection | None) -> str | None:
+    """Severity for a date-looking write to `sub`, from the module catalog.
+
+    With a catalog read from the target box, a field typed datetime is an error and a
+    field typed anything else is no finding (the string is legitimately text). Without
+    one -- or for a field the catalog does not know -- it stays a warning.
+    """
+    m = re.fullmatch(r"arguments\.fields\.([^.\[]+)", sub)
+    module = module_schema.module_name((s.arguments or {}).get("module"))
+    if not m or conn is None or not module:
+        return "warning"
+    field = m.group(1)
+    if module_schema.is_datetime_field(conn, module, field):
+        return "error" if module_schema.catalog_is_instance(conn) else "warning"
+    if field in module_schema.field_names(conn, module):
+        return None
+    return "warning"
+
+
+def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
+                conn: sqlite3.Connection | None = None) -> list[CompileError]:
     errs: list[CompileError] = []
     for sub, text in _step_strings(s):
         path = f"{spath}.{sub}"
@@ -197,7 +219,8 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None) -> lis
                     severity="warning",
                 ))
         if s.type in ("create_record", "update_record") and not sub.startswith(("arguments.module", "arguments.record")):
-            if _ISO_RE.search(text):
+            sev = _date_severity(s, sub, conn) if (_ISO_RE.search(text) or _EPOCH_MS_RE.search(text)) else None
+            if sev and _ISO_RE.search(text):
                 errs.append(CompileError(
                     code=ErrorCode.BAD_VALUE,
                     message=(f"step {s.id!r} writes an ISO date string to a record field -- "
@@ -205,9 +228,9 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None) -> lis
                              f"misleading \"boolean ... datetime\" error"),
                     path=path,
                     suggestion="write epoch seconds, e.g. {{ arrow.utcnow().int_timestamp }}",
-                    severity="warning",
+                    severity=sev,
                 ))
-            if _EPOCH_MS_RE.search(text):
+            if sev and _EPOCH_MS_RE.search(text):
                 errs.append(CompileError(
                     code=ErrorCode.BAD_VALUE,
                     message=(f"step {s.id!r} writes epoch MILLISECONDS to a record field -- "
@@ -215,15 +238,17 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None) -> lis
                              f"epoch seconds"),
                     path=path,
                     suggestion="drop the * 1000",
-                    severity="warning",
+                    severity=sev,
                 ))
     return errs
 
 
-def check_collection(coll: Collection) -> list[CompileError]:
+def check_collection(coll: Collection, conn: sqlite3.Connection | None = None) -> list[CompileError]:
+    """`conn` is the warmed module catalog (optional): it decides whether a date-looking
+    write targets a real date field."""
     errs: list[CompileError] = []
     for pi, pb in enumerate(coll.playbooks):
         kinds = {(x.name or x.id or "").strip().replace(" ", "_"): x.type for x in pb.steps}
         for si, s in enumerate(pb.steps):
-            errs.extend(_check_step(s, f"playbooks[{pi}].steps[{si}]", kinds))
+            errs.extend(_check_step(s, f"playbooks[{pi}].steps[{si}]", kinds, conn))
     return errs

@@ -915,6 +915,15 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
     return errs
 
 
+def _open_catalog(db_path: str | Path | None) -> sqlite3.Connection | None:
+    if not db_path or not Path(db_path).exists():
+        return None
+    try:
+        return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+
+
 def lint(
     text: str,
     coll: Collection | None,
@@ -979,7 +988,7 @@ def lint(
             errs.extend(_check_workflow_ref_child_terminal(coll, pb, pi))
         # Jinja runtime traps (dict-method collisions, default() vs None, whole-step
         # inlining into a snippet, non-epoch date writes).
-        errs.extend(_jinja_traps(coll))
+        errs.extend(_jinja_traps(coll, _open_catalog(db_path)))
     return errs
 
 
