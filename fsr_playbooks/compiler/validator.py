@@ -6,6 +6,7 @@ linear paths terminate, etc.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
 
@@ -425,7 +426,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                                 f"result is the bare record -- `.data` renders empty"),
                             path=f"{spath}.arguments.{sub}",
                             suggestion=f"read the field directly: vars.steps.{key}['@id']",
-                            severity="warning",
+                            severity="error",
                         ))
                         continue
                     # Validate first attribute against known top-level keys.
@@ -554,6 +555,10 @@ def _check_undefined_vars(pb: Playbook, pi: int,
                     if name in defined:
                         continue
                     suggestion = _closest_step(name, defined)
+                    # A near-miss of `steps` (vars.stepz) is a typo that evaluates empty every run:
+                    # error (proven-slips row 07). Any other undefined name stays a warning --
+                    # loop items and runtime keys are not modelled here (tenant_id is not `tenant`).
+                    typo = bool(difflib.get_close_matches(name, ["steps"], n=1, cutoff=0.8))
                     errors.append(CompileError(
                         code=ErrorCode.BAD_VALUE,
                         message=(f"Jinja reference vars.{name} in step "
@@ -568,7 +573,7 @@ def _check_undefined_vars(pb: Playbook, pi: int,
                                     "define it with a set_variable step, "
                                     "step_variables, or add it to "
                                     "parameters: first"),
-                        severity="warning",
+                        severity="error" if typo else "warning",
                     ))
 
 

@@ -1192,7 +1192,22 @@ class NormalizerMixin:
                 if not isinstance(f, dict):
                     wire_filters.append(f)
                     continue
-                # A date filter sent as `primitive` is a 400 from /api/query.
+                # A date filter sent as `primitive` is a 400 from /api/query. The inference
+                # below only runs when `type` is absent, so an explicit `primitive` on a date
+                # field with an epoch-number value slipped through (proven-slips row 16b).
+                fval = f.get("value")
+                if (f.get("type") == "primitive"
+                        and isinstance(fval, (int, float)) and not isinstance(fval, bool)
+                        and module_schema.is_datetime_field(self.conn, date_module, f.get("field"))):
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE,
+                        message=(f"find_record filter on date field {f.get('field')!r} sets "
+                                 f"type: primitive with the number {fval!r} -- /api/query answers "
+                                 f"400 for a primitive date filter (live: Internal Server Error)"),
+                        path=f"{path}.arguments.filters",
+                        suggestion=("drop `type: primitive` so the date filter is sent as datetime, "
+                                    "or give an ISO 8601 string value with type: primitive"),
+                    ))
                 ftype = f.get("type") or (
                     "datetime" if module_schema.is_datetime_field(
                         self.conn, date_module, f.get("field")) else "primitive")

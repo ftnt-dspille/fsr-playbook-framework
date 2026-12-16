@@ -36,6 +36,8 @@ playbooks:
     operation: Overwrite
     fields:
       name: 'Suspicious IP {{ vars.input.params.ip_to_investigate }}'
+      phase: Identification
+      status: Open
       description: >-
         Enrichment completed for {{ vars.input.params.ip_to_investigate }};
         containment pending.

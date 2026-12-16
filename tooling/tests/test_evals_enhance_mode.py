@@ -271,6 +271,8 @@ def test_fixture_43_a_connector_step_is_not_a_create_record():
     operation: Overwrite
     fields:
       name: 'Suspicious IP {{ vars.input.params.ip_to_investigate }}'
+      phase: Identification
+      status: Open
       description: >-
         Enrichment completed for {{ vars.input.params.ip_to_investigate }};
         containment pending.
