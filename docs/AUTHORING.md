@@ -447,7 +447,7 @@ These render without a syntax error and then misbehave on the box; the compiler 
 
 | You wrote | What happens | Write instead |
 |---|---|---|
-| `vars.steps.X.data.items` (also `.keys`, `.values`, `.get`, `.update`, `.pop`) | Jinja finds the dict METHOD before the key; a loop fails with "'builtin_function_or_method' object is not iterable" | `vars.steps.X.data['items']` for the key, `.items()` to iterate |
+| `vars.steps.X.data.items` with no `()` (any dict method: `items`, `keys`, `values`, `get`, `update`, `pop`, `popitem`, `copy`, `clear`, `setdefault`, `fromkeys`) | Jinja finds the dict METHOD before the key: it renders `<built-in method items ...>` (live: a set_variable stored that string while 4 users came back) or a loop fails with "'builtin_function_or_method' object is not iterable". The compiler rewrites it to `["items"]` and warns | `vars.steps.X.data["items"]` for the key, `.items()` to call the method. A called method (`.items()`, `name.upper()`) is never touched |
 | `x \| default([]) \| length` (also `join`, `first`, `truncate`) | `default` replaces only an undefined value; a null field stays None and the filter fails | `x \| default([], true) \| length` |
 | `{{ vars.steps.Find }}` pasted into a code_snippet | the whole result is inlined with no size cap, and the sandbox scans its text for restricted words | pass only the fields: `{{ vars.steps.Find \| map(attribute='name') \| list \| tojson }}` |
 | `isoformat()`, or `* 1000` on a timestamp, written to a record field | date fields are epoch seconds: ISO is refused, milliseconds store a garbage date | `{{ arrow.utcnow().int_timestamp }}` |
