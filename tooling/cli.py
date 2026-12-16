@@ -113,7 +113,8 @@ def cmd_compile(args: argparse.Namespace) -> int:
     text = Path(args.input).read_text()
     lax_codes = None
     if getattr(args, "lax", False):
-        lax_codes = {ErrorCode.UNKNOWN_PARAM, ErrorCode.UNKNOWN_CONNECTOR}
+        lax_codes = {ErrorCode.UNKNOWN_PARAM, ErrorCode.UNKNOWN_CONNECTOR,
+                     ErrorCode.UNKNOWN_OPERATION}
     db = Path(args.db)
     if getattr(args, "instance", None):
         db = _box_db(_instance_client(args.instance), text)
@@ -5693,8 +5694,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("input")
     sp.add_argument("-o", "--output", required=True)
     sp.add_argument("--lax", action="store_true",
-                    help="demote unknown_param/unknown_connector to warnings "
-                         "(use for round-trip Path B on decompiled playbooks)")
+                    help="demote unknown_param/unknown_connector/unknown_operation "
+                         "to warnings (use for round-trip Path B on decompiled "
+                         "playbooks, or when the catalog is behind the connector)")
     sp.set_defaults(func=cmd_compile)
 
     sp = sub.add_parser("dump-step-params",

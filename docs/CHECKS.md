@@ -772,7 +772,7 @@ probe, publish or run). A row with a live engine is a live call.
 |---|---|---|---|---|---|
 | `compiler/jinja_checks.py::<module>` | 59 | `Environment` | local Jinja2 (no sandbox) | 8. Validate | No render. Parses each template (syntax) and checks filter and test names against the packaged registry. |
 | `compiler/jinja_render.py::<module>` | 23 | `Environment` | local Jinja2 (no sandbox) | 9. Reference lint | No render. AST scan of bare names; flags names not in Jinja builtins, FSR globals or locals. |
-| `compiler/jinja_traps.py::<module>` | 57 | `Environment` | local Jinja2 (no sandbox) | 4. Lint | No render. Parses each template to find runtime traps (dict methods on step outputs, default() without the null flag, date writes). |
+| `compiler/jinja_traps.py::<module>` | 57 | `Environment` | local Jinja2 (no sandbox) | 4. Lint | No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run. |
 | `compiler/jinja_typing.py::filter_chains` | 278 | `Environment` | local Jinja2 (no sandbox) | 5. Resolve | No render. Parses an expression to infer the terminal type of a filter chain. |
 | `compiler/local_render.py::_env` | 170 | `SandboxedEnvironment` | local Jinja2 sandbox | 11. Verify (MCP gate) | Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty. |
 | `compiler/local_render.py::render` | 206 | `render` | local Jinja2 template | 11. Verify (MCP gate) | Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty. |
