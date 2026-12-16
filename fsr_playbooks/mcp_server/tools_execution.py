@@ -2353,7 +2353,8 @@ def _fetch_live_collection(client, coll_uuid: str) -> dict[str, Any] | None:
 
 @mcp.tool()
 def push_playbook(yaml_text: str,
-                  acknowledged_drops: list[str] | None = None) -> dict[str, Any]:
+                  acknowledged_drops: list[str] | None = None,
+                  disable_checks: list[str] | None = None) -> dict[str, Any]:
     """Write a playbook directly to the live FortiSOAR instance, immediately
     and without asking. Prefer emit_card(card_type='playbook_offer') for anything an analyst
     is meant to review: that gives them a one-click card and a restore
@@ -2381,11 +2382,20 @@ def push_playbook(yaml_text: str,
             step -- you never have to acknowledge those separately. Never pass
             something you did not intend to delete; that disables the only
             protection on this path.
+        disable_checks: only to skip a verify check on purpose. Same vocabulary
+            as verify_playbook: a check GROUP (jinja, shape, type, record, op,
+            connector, graph, vars, value, structure) or a diagnostic `code`.
+            Suppressed findings are reported, never silently dropped.
+
+    The push first runs verify_playbook; any blocking finding (its
+    `required_fixes`) refuses the write with `code: "verify_blocked"`.
 
     Returns:
         {ok: true, collection_uuid, collection_name, workflows: [{name, uuid}],
          action: "put"|"post"|"purge_post"} on success.
         {ok: false, errors: [...]} on compile failure.
+        {ok: false, code: "verify_blocked", required_fixes, warnings, error}
+         when verify_playbook reports a blocking finding.
         {ok: false, code: "would_drop_fields", dropped: [...], error: str}
          when the write would delete live data. Re-send the exact `dropped`
          paths as `acknowledged_drops` if the deletion is intended.
@@ -2413,6 +2423,26 @@ def push_playbook(yaml_text: str,
             for e in result.errors
         ]}
     coll = result.compiled_json()["data"][0]
+
+    # #222: the push runs the same whole-playbook gate as verify_playbook.
+    # Compile only refuses the errors it owns; record fields, op params,
+    # connector refs, graph and shape checks are verify-only, and a playbook
+    # verify flags must not reach the appliance. Same `disable_checks`
+    # convention as verify_playbook: a flagged check can be skipped by name,
+    # and the suppressed findings stay in the answer.
+    from .tools_verify import verify_playbook
+    gate = verify_playbook(yaml_text, playbook=coll.get("name"),
+                           disable_checks=disable_checks)
+    if not gate["ready_to_push"]:
+        codes = sorted({f.get("code", "?") for f in gate["required_fixes"]})
+        return {"ok": False, "code": "verify_blocked",
+                "required_fixes": gate["required_fixes"],
+                "warnings": gate["warnings"],
+                "suppressed_count": gate["suppressed_count"],
+                "error": (f"verify refused the push: {len(gate['required_fixes'])} "
+                          f"blocking finding(s) ({', '.join(codes)}). Fix them and "
+                          "push again; to skip a check on purpose, pass "
+                          "`disable_checks` with its group or code.")}
     client = get_client()
 
     # HARDEN-1: refuse a save that silently deletes live data. This is the
