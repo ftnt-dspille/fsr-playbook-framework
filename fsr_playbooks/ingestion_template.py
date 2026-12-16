@@ -30,6 +30,12 @@ Playbooks emitted::
                                supply (owner lookups, inventory joins) and
                                hands the enriched list back. Ingest calls it
                                between its Configuration and Create Record.
+   >  <Label> > Sync         OPTIONAL (spec.sync_steps): the scheduled half of
+                               ingestion for sources whose records keep moving
+                               after creation (comments, status, enrichment
+                               drift). A plain recordless start playbook the
+                               operator points a schedule at; the wizard does
+                               not manage it.
 
 The enrichment contract (``> <Label> > Enrich``):
 
@@ -266,6 +272,19 @@ class IngestionSpec:
     enrichment_description: str | None = None
     """Playbook description override for ``> <Label> > Enrich`` (the generated
     one explains the contract)."""
+    sync_steps: list[dict[str, Any]] | None = None
+    """Steps for a post-ingest sync playbook (``> <Label> > Sync``): the
+    scheduled half of ingestion for sources whose records keep moving after
+    creation (new comments both ways, status and enrichment drift). ``None``
+    (or ``[]``) emits no sync playbook. The author supplies every step AFTER
+    Start, including the terminal summary step (a sync's receipt is
+    connector-specific); the template prepends a recordless Start (a schedule
+    fires the playbook, not an analyst and not a record) and wires it into the
+    first step. Connector steps should carry ``mock_result`` so the playbook
+    stays exercisable offline."""
+    sync_description: str | None = None
+    """Playbook description override for ``> <Label> > Sync`` (required with
+    sync_steps)."""
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", self.slug):
@@ -305,6 +324,19 @@ class IngestionSpec:
             names = [s["name"] for s in self.enrichment_steps]
             if len(names) != len(set(names)):
                 raise ValueError(f"enrichment_steps names are not unique: {names}")
+        if self.sync_description and not self.sync_steps:
+            raise ValueError("sync_description only applies with sync_steps")
+        if self.sync_steps:
+            for i, step in enumerate(self.sync_steps):
+                if not isinstance(step, dict) or not isinstance(step.get("name"), str) or not step["name"]:
+                    raise ValueError(f"sync_steps[{i}] must be a step dict with a non-empty 'name'")
+                if step["name"] == "Start":
+                    raise ValueError(
+                        f"sync_steps[{i}] reuses the template's own step name 'Start'; rename it"
+                    )
+            names = [s["name"] for s in self.sync_steps]
+            if len(names) != len(set(names)):
+                raise ValueError(f"sync_steps names are not unique: {names}")
 
 
 class _Literal(str):
@@ -736,6 +768,24 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
         ],
     }
 
+    sync_name = f"> {lbl} > Sync"
+    sync = None
+    if spec.sync_steps:
+        sync = {
+            "name": sync_name,
+            "description": spec.sync_description,
+            "tags": [slug, "sync", "dataingestion"],
+            "is_active": True,
+            "steps": [
+                {"name": "Start", "type": "start", "requires_record": False,
+                 "comment": "No module: the schedule fires this playbook, not an analyst "
+                            "and not a record. Everything below keys off the records "
+                            "Ingest created.",
+                 "next": spec.sync_steps[0]["name"]},
+                *spec.sync_steps,
+            ],
+        }
+
     tags = [slug, "dataingestion"]
     return {
         "collection": spec.collection or f"Sample - {lbl} - {spec.version}",
@@ -743,8 +793,9 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                        "fsr_playbooks.ingestion_template; clone before customising.",
         "visible": True,
         "tags": tags,
-        "exported_tags": tags + ["fetch", "create", "ingest"] + (["enrich"] if enrich else []),
-        "playbooks": ([init, fetch, enrich, ingest] if enrich else [init, fetch, ingest]),
+        "exported_tags": tags + ["fetch", "create", "ingest"] + (["enrich"] if enrich else [])
+        + (["sync"] if sync else []),
+        "playbooks": [init, fetch] + ([enrich] if enrich else []) + [ingest] + ([sync] if sync else []),
     }
 
 
