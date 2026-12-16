@@ -881,6 +881,10 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
     found: list[str] = []
     for rx in (_PICKLIST_NAME_FILTER, _PICKLIST_NAME_CALL):
         for m in rx.finditer(text):
+            # `'List' | picklist('Value', ...)`: the call pattern would read the
+            # VALUE as a list name; the filter pattern already took the name.
+            if rx is _PICKLIST_NAME_CALL and text[:m.start()].rstrip().endswith("|"):
+                continue
             if m.group(1) not in found:
                 found.append(m.group(1))
     if not found:
