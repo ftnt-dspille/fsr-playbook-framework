@@ -1332,6 +1332,7 @@ RENDER_NOTES: dict[str, str] = {
     "mcp_server/tools_compile.py": "Offline by default. When a live render function is supplied, the render uses the box engine (runtime-identical).",
     "mcp_server/tools_jinja.py": "Live: posts the template to the box's Jinja engine and returns the rendered value.",
     "mcp_server/tools_recipe.py": "Live: renders recipe leaves through the box engine while grounding a recipe.",
+    "compiler/jinja_traps.py": "No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run.",
     "doctor.py": "Environment self-check: confirms the Jinja engine is importable. Compares nothing about a playbook.",
 }
 TYPE_NOTES: dict[str, str] = {
