@@ -113,6 +113,22 @@ class CompileResult:
         return [e for e in self.errors if e.severity == "warning"]
 
 
+def resolve_step_types(coll: Collection, db_path: Path) -> list[CompileError]:
+    """Bind every step's step type on a blocked IR so it can be emitted.
+
+    ``compile_yaml`` returns the IR of a blocked playbook without resolving it, and
+    ``emit()`` refuses an unbound step. Diagnostic and slip-probe pushes need a
+    runnable copy of such a playbook (a trigger with its real step type); this runs
+    the resolver over the IR for that purpose and returns its findings. Blocking
+    findings stay blocking: the caller decides whether to emit.
+    """
+    resolver = Resolver(db_path)
+    try:
+        return resolver.resolve(coll)
+    finally:
+        resolver.close()
+
+
 def compile_yaml(
     text: str, db_path: Path,
     lax_codes: set[str] | None = None,
