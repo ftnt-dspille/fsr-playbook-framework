@@ -14,7 +14,7 @@
 #   - Python deps are managed by uv. `make sync` to install/update everything.
 #     The Makefile uses `uv run` so it always picks the project venv at .venv/.
 
-.PHONY: ci hooks jinja-export jinja-probe jinja-docs jinja-verify backend frontend dev e2e tests tests-random playbook-tests verify lint clean help sync bootstrap preflight kill-ports chat-fast chat-drive chat-calibrate enhance-live release ci-watch corpus-gate corpus-gen corpus-triage matrix tool-gate agreement mypy mypy-gate typecheck typecheck-strict doctor db-restore wire-audit wire-census test-effect-probes
+.PHONY: checks-doc ci hooks jinja-export jinja-probe jinja-docs jinja-verify backend frontend dev e2e tests tests-random playbook-tests verify lint clean help sync bootstrap preflight kill-ports chat-fast chat-drive chat-calibrate enhance-live release ci-watch corpus-gate corpus-gen corpus-triage matrix tool-gate agreement mypy mypy-gate typecheck typecheck-strict doctor db-restore wire-audit wire-census test-effect-probes
 
 PY        := uv run python
 FRONTEND_DIR := web/frontend
@@ -424,3 +424,6 @@ verify: ## green-check for the fsr_playbooks + connector axis (offline)
 clean: ## remove pycache + node_modules build leftovers (NOT node_modules itself)
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
 	rm -rf $(FRONTEND_DIR)/.svelte-kit $(FRONTEND_DIR)/dist
+
+checks-doc: ## regenerate docs/CHECKS.md (every check the source emits) from the AST
+	$(PY) scripts/gen_checks_catalogue.py --write

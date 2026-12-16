@@ -441,6 +441,18 @@ converted to underscores (case preserved):
 | `code_snippet` | `return` value, at `vars.steps.<name>.data.code_output` |
 | `workflow_reference` | child's **last step** result at `vars.steps.<name>.<key>` |
 
+### Jinja runtime traps the compiler flags
+
+These render without a syntax error and then misbehave on the box; the compiler reports each one.
+
+| You wrote | What happens | Write instead |
+|---|---|---|
+| `vars.steps.X.data.items` (also `.keys`, `.values`, `.get`, `.update`, `.pop`) | Jinja finds the dict METHOD before the key; a loop fails with "'builtin_function_or_method' object is not iterable" | `vars.steps.X.data['items']` for the key, `.items()` to iterate |
+| `x \| default([]) \| length` (also `join`, `first`, `truncate`) | `default` replaces only an undefined value; a null field stays None and the filter fails | `x \| default([], true) \| length` |
+| `{{ vars.steps.Find }}` pasted into a code_snippet | the whole result is inlined with no size cap, and the sandbox scans its text for restricted words | pass only the fields: `{{ vars.steps.Find \| map(attribute='name') \| list \| tojson }}` |
+| `isoformat()`, or `* 1000` on a timestamp, written to a record field | date fields are epoch seconds: ISO is refused, milliseconds store a garbage date | `{{ arrow.utcnow().int_timestamp }}` |
+| `vars.steps.Make.data['@id']` on a create_record step | the result is the bare record; `.data` renders empty | `vars.steps.Make['@id']` |
+
 ### Setting variables
 
 **On a `set_variable` step** -- use `vars:` at the step level:
@@ -923,6 +935,7 @@ restricted". The most common traps:
 | `vars` | FSR injects `vars` as a Jinja context object, not a Python variable | use Jinja templates: `x = {{ vars.steps.X.field }}` |
 | `set` | `set()` is not bound in the sandbox | use a dict: `seen = {}; seen[k] = True` |
 | `isinstance`, `hasattr`, `enumerate` | not bound | use `try/except AttributeError` or a manual index counter |
+| `all`, `map`, `min` | restricted | write the loop out |
 | `open`, `os`, `sys`, `subprocess` | no filesystem/process access | do I/O via connector steps instead |
 
 **Reading step outputs inside code.** Use Jinja templates to inject

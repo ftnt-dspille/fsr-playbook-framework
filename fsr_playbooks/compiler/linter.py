@@ -49,6 +49,7 @@ from pathlib import Path
 from .errors import CompileError, ErrorCode
 from .ir import Collection, Step
 from .jinja_checks import non_boolean_condition
+from .jinja_traps import check_collection as _jinja_traps
 from .snippet_checks import check_snippet
 
 # YAML 1.1 boolean tokens (case-insensitive). Quoting any of these
@@ -881,6 +882,10 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
     found: list[str] = []
     for rx in (_PICKLIST_NAME_FILTER, _PICKLIST_NAME_CALL):
         for m in rx.finditer(text):
+            # `'List' | picklist('Value', ...)`: the call pattern would read the
+            # VALUE as a list name; the filter pattern already took the name.
+            if rx is _PICKLIST_NAME_CALL and text[:m.start()].rstrip().endswith("|"):
+                continue
             if m.group(1) not in found:
                 found.append(m.group(1))
     if not found:
@@ -932,6 +937,15 @@ def _check_picklist_names(text: str, db_path: str | Path | None) -> list[Compile
             check="picklist_name_drift",
         ))
     return errs
+
+
+def _open_catalog(db_path: str | Path | None) -> sqlite3.Connection | None:
+    if not db_path or not Path(db_path).exists():
+        return None
+    try:
+        return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
 
 
 def lint(
@@ -996,6 +1010,9 @@ def lint(
             # Whole-playbook check: workflow_reference children that end with
             # `end`/`stop` return {data:null} -- the parent gets no data.
             errs.extend(_check_workflow_ref_child_terminal(coll, pb, pi))
+        # Jinja runtime traps (dict-method collisions, default() vs None, whole-step
+        # inlining into a snippet, non-epoch date writes).
+        errs.extend(_jinja_traps(coll, _open_catalog(db_path)))
     return errs
 
 

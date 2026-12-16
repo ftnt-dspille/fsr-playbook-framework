@@ -173,7 +173,7 @@ class IngestionSpec:
     historical behavior. The record's own ``source`` field already distinguishes
     origins; the prefix makes the KEY itself unambiguous for lookups that join on
     sourceId alone."""
-    name_template: str = "{{ vars.item.title | default('Untitled') | truncate(250) }}"
+    name_template: str = "{{ vars.item.title | default('Untitled', true) | truncate(250) }}"
     description_template: str = "{{ vars.item.description | default('') | e }}"
     severity_field: str | None = "severity"
     severity_map: dict[str, str] = field(default_factory=lambda: {
@@ -467,7 +467,7 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
     }
 
     count = ("(vars.total | int)" if spec.page_param
-             else f"({_path('vars.steps.Fetch.data', spec.records_path)} | default([]) | length)")
+             else f"({_path('vars.steps.Fetch.data', spec.records_path)} | default([], true) | length)")
 
     total_src = f"{_path('vars.steps.Fetch.data', spec.total_path or '')} | default(0) | int"
 
@@ -713,7 +713,7 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                   "next": "Get Tenants" if tenant_steps else "Configuration"},
              ]},
             {"name": "Return Sample", "type": "set_variable", "vars": {
-                "sample": "{% if vars.steps.Fetch_Records.data | default([]) | length > 0 %}"
+                "sample": "{% if vars.steps.Fetch_Records.data | default([], true) | length > 0 %}"
                           "{{ vars.steps.Fetch_Records.data[0] }}{% else %}"
                           f"{{{{ {json.dumps(spec.sample_record)} }}}}{{% endif %}}",
             }},

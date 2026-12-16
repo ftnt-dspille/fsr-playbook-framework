@@ -61,12 +61,23 @@ def _collect_local_names(ast: nodes.Node) -> set[str]:
     flagged as undefined.
     """
     local: set[str] = set()
+
+    def bind(target: nodes.Node) -> None:
+        # `{% for k, v in d.items() %}` and `{% set a, b = ... %}` bind a Tuple of
+        # Names; a bare-Name-only check flagged `k` as undefined.
+        for n in (target, *target.find_all(nodes.Name)):
+            if isinstance(n, nodes.Name) and n.ctx in ("store", "param"):
+                local.add(n.name)
+
     for for_node in ast.find_all(nodes.For):
-        if isinstance(for_node.target, nodes.Name):
-            local.add(for_node.target.name)
+        bind(for_node.target)
     for assign_node in ast.find_all(nodes.Assign):
-        if isinstance(assign_node.target, nodes.Name):
-            local.add(assign_node.target.name)
+        bind(assign_node.target)
+    for block_node in ast.find_all(nodes.AssignBlock):
+        bind(block_node.target)
+    for with_node in ast.find_all(nodes.With):
+        for t in with_node.targets:
+            bind(t)
     for macro_node in ast.find_all(nodes.Macro):
         local.add(macro_node.name)
         for arg in macro_node.args:
