@@ -69,7 +69,8 @@ _KIND_REQUIRED = {
 
 
 def _err(message: str, path: str, code: ErrorCode = ErrorCode.BAD_VALUE) -> CompileError:
-    return CompileError(code=code, message=message, path=path)
+    return CompileError(code=code, message=message, path=path,
+                        check="value_readiness" if code is ErrorCode.BAD_VALUE else None)
 
 
 # ---------------------------------------------------------------------------

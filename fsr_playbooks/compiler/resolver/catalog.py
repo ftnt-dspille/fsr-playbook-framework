@@ -162,7 +162,7 @@ class CatalogLookupMixin:
         canon = by_lower.get(name.lower())
         if canon is not None:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_catalog",
                 message=(
                     f"module {name!r} is not the canonical FSR type name "
                     f"(module names are lowercase) -- rewrote to {canon!r}"
@@ -175,7 +175,7 @@ class CatalogLookupMixin:
             return canon
         sug = difflib.get_close_matches(name.lower(), known, n=1, cutoff=0.6)
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_catalog",
             message=(
                 f"unknown module {name!r} -- not in the reference catalog "
                 f"(ignore if it's a custom module on the target install)"

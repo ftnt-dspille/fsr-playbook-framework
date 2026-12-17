@@ -85,6 +85,23 @@ CHECK_GROUPS: dict[str, frozenset[str]] = {
     "picklist": frozenset({"picklist_drift"}),
     "param_type": frozenset({"param_type"}),
     "snippet": frozenset({"snippet_sandbox"}),
+    # `bad_value` families, one sub-tag per module/topic (docs/CHECKS.md lists
+    # what each covers). `value` above still silences all of them; these toggle
+    # one family and leave the rest of `bad_value` blocking.
+    "value_yaml": frozenset({"value_yaml"}),
+    "value_settings": frozenset({"value_settings"}),
+    "value_trigger": frozenset({"value_trigger"}),
+    "value_graph": frozenset({"value_graph"}),
+    "value_jinja": frozenset({"value_jinja"}),
+    "value_ref": frozenset({"value_ref"}),
+    "value_connector": frozenset({"value_connector"}),
+    "value_record": frozenset({"value_record"}),
+    "value_step_args": frozenset({"value_step_args"}),
+    "value_picklist": frozenset({"value_picklist"}),
+    "value_lint": frozenset({"value_lint"}),
+    "value_catalog": frozenset({"value_catalog"}),
+    "value_readiness": frozenset({"value_readiness"}),
+    "value_typed_args": frozenset({"value_typed_args"}),
     # Effect inventory nudges (both warnings): a record write built only from
     # literals, and a playbook with no effect step at all.
     "effect": frozenset({"effect_value_unlinked", "no_effect_step"}),
@@ -695,7 +712,11 @@ def verify_playbook(
     `evidence.suppressed` (never silent) and stop blocking `ready_to_push`;
     `suppressed_count` reports how many. Groups:
       jinja | shape | type | record | op | connector | graph | vars |
-      value (coarse: all `bad_value` -- picklist/literal-type/snippet-ban) |
+      value (coarse: all `bad_value`) | picklist | param_type | snippet |
+      value_yaml | value_settings | value_trigger | value_graph | value_jinja |
+      value_ref | value_connector | value_record | value_step_args |
+      value_picklist | value_lint | value_catalog | value_readiness |
+      value_typed_args (one `bad_value` family each; docs/CHECKS.md) |
       structure (parse/missing-field/unknown-step-type/…)
     Example: `disable_checks=["jinja", "type_mismatch"]`.
 

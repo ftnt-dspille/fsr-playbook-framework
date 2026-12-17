@@ -49,7 +49,7 @@ def _rewrite_block(block: str, step_id: str, fixes: list[CompileError]) -> str:
         base, name = m.group("base"), m.group("name")
         fixed = f'{base}["{name}"]'
         fixes.append(CompileError(
-            code=ErrorCode.BAD_VALUE, severity="warning",
+            code=ErrorCode.BAD_VALUE, check="value_jinja", severity="warning",
             message=(f"rewrote `{m.group(0)}` -> `{fixed}`: '.{name}' with no call "
                      f"resolves to the dict METHOD (Jinja tries attributes before keys), "
                      f"so it renders '<built-in method {name}>' or fails when iterated; "

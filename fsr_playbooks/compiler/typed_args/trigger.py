@@ -220,7 +220,7 @@ def _normalize_op(
     opath = f"{leaf_path}.op"
     if op in _DEPRECATED_OPS:
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_trigger",
             message=f"unsupported operator {orig_op!r}: {_DEPRECATED_OPS[op]}",
             path=opath,
         ))
@@ -228,7 +228,7 @@ def _normalize_op(
     if op in _TRIGGER_OP_REWRITE:
         op, wrap = _TRIGGER_OP_REWRITE[op]
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE, severity="warning",
+            code=ErrorCode.BAD_VALUE, check="value_trigger", severity="warning",
             message=(f"operator {orig_op!r} has no scalar FSR equivalent "
                      f"-- compiling to {op!r} with a {wrap}-wrapped "
                      f"`%` pattern (SQL LIKE)"),
@@ -238,7 +238,7 @@ def _normalize_op(
         canon = _TRIGGER_OP_ALIASES[op]
         if canon != op:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="warning",
+                code=ErrorCode.BAD_VALUE, check="value_trigger", severity="warning",
                 message=f"operator {orig_op!r} -> {canon!r}",
                 path=opath,
             ))
@@ -247,7 +247,7 @@ def _normalize_op(
         m = difflib.get_close_matches(op, sorted(_TRIGGER_OPS), n=1, cutoff=0.6)
         fix = m[0] if m else None
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_trigger",
             message=(
                 f"invalid trigger operator {orig_op!r} -- not a valid "
                 f"field-based-trigger operator (valid: "
@@ -274,14 +274,14 @@ def _check_arity(
     if arity == "none":
         if value is not None:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="warning",
+                code=ErrorCode.BAD_VALUE, check="value_trigger", severity="warning",
                 message=f"operator {op!r} is value-less; drop the value",
                 path=opath,
             ))
     elif arity == "list":
         if not isinstance(value, (list, tuple)):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_trigger",
                 message=(f"operator {op!r} needs a list value, got "
                           f"{type(value).__name__ if value is not None else 'null'}"),
                 path=opath,
@@ -294,7 +294,7 @@ def _check_arity(
             pass  # FSR wire uses string "true"/"false" for bool fields
         else:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_trigger",
                 message=(f"operator {op!r} needs a bool value, got "
                           f"{type(value).__name__ if value is not None else 'null'}"),
                 path=opath,
@@ -303,7 +303,7 @@ def _check_arity(
     elif arity == "scalar":
         if value is None:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_trigger",
                 message=f"operator {op!r} requires a value",
                 path=opath,
             ))
@@ -331,7 +331,7 @@ def _leaf_to_filter(
     if op == "changed":
         if step_type != "start_on_update":
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_trigger",
                 message="`op: changed` only valid on start_on_update",
                 path=opath,
             ))
@@ -374,7 +374,7 @@ def _leaf_to_filter(
     base_field, _, sub = (leaf.field or "").partition(".")
     if sub in ("itemValue", "@id", "display"):
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_trigger",
             message=(f"trigger filter on `{leaf.field}` does not fire reliably: the "
                      f"trigger engine matches picklist fields by IRI. Use `field: {base_field}` "
                      f"with the picklist IRI as the value (resolve_picklist gives it, "
@@ -416,7 +416,7 @@ def _leaf_to_filter(
         emit_val, changed = _wrap_like_value(leaf.value, mode)
         if changed and wrap is None:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="warning",
+                code=ErrorCode.BAD_VALUE, check="value_trigger", severity="warning",
                 message=(f"`{op}` value {leaf.value!r} has no `%`/`_` "
                          f"wildcard -- auto-wrapped to {emit_val!r} so "
                          f"it substring-matches instead of matching "
@@ -468,14 +468,14 @@ def expand_when(
     when_path = f"{path}.arguments.when"
     if not isinstance(when, dict):
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_trigger",
             message="`when:` must be a mapping with logic/filters",
             path=when_path,
         ))
         return None
     if not isinstance(when.get("filters", []), list):
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_trigger",
             message="`when.filters` must be a list",
             path=f"{when_path}.filters",
         ))
