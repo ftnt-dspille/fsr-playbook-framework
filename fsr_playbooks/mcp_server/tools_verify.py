@@ -856,8 +856,8 @@ def verify_playbook(
     # lacks is already an error from the walk above.
     if live_probe:
         from fsr_playbooks.compiler.jinja_traps import probed_read_findings
-        for d in probed_read_findings(walk_coll, _probed_outcomes(walk_coll, probe_cache)):
-            warnings.append(d.to_dict())
+        for pf in probed_read_findings(walk_coll, _probed_outcomes(walk_coll, probe_cache)):
+            warnings.append(pf.to_dict())
     checks_run.append({
         "name": "typed_walk", "ok": not any(d.severity == "error" for d in walk.diagnostics),
         "summary": f"{len(walk.branches)} branch(es); "
