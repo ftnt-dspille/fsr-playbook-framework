@@ -15,6 +15,7 @@ from .default_null_refs import normalize_default_null_refs
 from .dict_method_refs import normalize_dict_method_refs
 from .emitter import emit
 from .errors import CompileError, ErrorCode
+from .find_picklist_labels import normalize_find_picklist_labels
 from .ir import Collection
 from .linter import lint
 from .parser import _autofix_yaml_footguns, parse_yaml
@@ -24,6 +25,7 @@ from .resolver import Resolver
 from .step_bracket_refs import normalize_step_bracket_refs
 from .teaching import enrich_diagnostics
 from .validator import validate
+from .var_key_names import normalize_var_key_names
 
 # Step fields the compiler/parser/emitter rely on. If the loaded `ir.Step`
 # is missing any of these, an install is half-overwritten (a stale wheel
@@ -197,6 +199,12 @@ def compile_yaml(
         enrich_diagnostics(coll, errs)
         return CompileResult(errors=errs, ir=coll)
 
+    # `my-key` / `a.b` set_variable keys: rename + rewrite refs, or block when unsafe.
+    key_fixes = normalize_var_key_names(coll)
+    all_warnings.extend(key_fixes)
+    if any(e.severity == "error" for e in key_fixes):
+        return _blocked(all_warnings)
+
     lint_errs = _demote(lint(text, coll, db_path=db_path))
     if any(e.severity != "warning" for e in lint_errs):
         return _blocked(lint_errs)
@@ -216,6 +224,8 @@ def compile_yaml(
         errs = ArgValidator(resolver.conn).validate(coll)
         if not _has_blocking(errs):
             errs = CorpusValidator(resolver.conn).validate(coll)
+        # find_record picklist filters: a label becomes the item's IRI (box catalog).
+        all_warnings.extend(normalize_find_picklist_labels(coll, resolver.conn))
     finally:
         resolver.close()
     if _has_blocking(errs):
