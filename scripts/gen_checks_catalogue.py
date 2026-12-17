@@ -145,6 +145,7 @@ CODE_NOTES: dict[str, str] = {
     "duplicate_step_id": "Two steps share an id, so routes and references resolve to the wrong one.",
     "no_trigger": "No trigger step, so the playbook never starts.",
     "bad_value": "A literal value the target step or box will reject (see the check sub-tag).",
+    "probe_unverified_read": "A read of a live-probed step that the probe sample cannot check: the probe failed, or the sample is null or empty where the read goes on. A key the populated sample lacks is an error instead.",
     "unreachable_step": "A step no route reaches, so it never runs. A dropped link in an authored playbook.",
     "jinja_syntax_error": "A Jinja template that does not parse fails when FSR renders it.",
     "unknown_jinja_filter": "A filter name FSR does not have fails at render time.",

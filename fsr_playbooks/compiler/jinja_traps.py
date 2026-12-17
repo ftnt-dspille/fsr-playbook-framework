@@ -28,6 +28,10 @@ Each rule here is AST-based (jinja2's own parser), reads every Jinja string in a
   missing from the measured output of that operation (the grounded store next to the DB) but
   a key close to it is present. A warning: the measured keys are one run's sample, and an
   operation's keys can depend on its input (live: ``data.root.itme``, probe 17r).
+* ``probe_unverified_read`` (live probe on, #225): a read of a live-probed connector step that
+  the probe sample cannot settle -- the probe failed, or the read continues past a null, an empty
+  list or an empty object. A key a populated probed object lacks is an error from the typed
+  walker, with a did-you-mean (``missing_field_on_step_output``).
 """
 from __future__ import annotations
 
@@ -276,8 +280,34 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
 
 
 _VARS_ONLY_RE = re.compile(r"\A\s*\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}\s*\Z")
-_RESULT_PATH_RE = re.compile(
-    r"vars\.steps\.([A-Za-z_][A-Za-z0-9_]*)\.data((?:\.[A-Za-z_][A-Za-z0-9_]*)+)")
+# A read of a step's output: ``vars.steps.<key>`` then any dotted or bracket path
+# (``.data.root.item``, ``.data['root']["item"]``, ``.data.items[0].name``).
+_STEP_READ_RE = re.compile(
+    r"vars\.steps\.([A-Za-z_][A-Za-z0-9_]*)"
+    r"((?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|\"[^\"]*\"|\d+)\s*\])*)")
+_SEGMENT_RE = re.compile(
+    r"\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*'([^']*)'\s*\]|\[\s*\"([^\"]*)\"\s*\]|\[\s*(\d+)\s*\]")
+
+
+def _read_segments(path: str) -> list[str | int]:
+    """The keys and indexes of a read path: ``.a['b"]`` -> ``["a", "b"]``, ``[0]`` -> ``[0]``."""
+    out: list[str | int] = []
+    for m in _SEGMENT_RE.finditer(path):
+        if m.group(4) is not None:
+            out.append(int(m.group(4)))
+        else:
+            out.append(next(g for g in m.groups()[:3] if g is not None))
+    return out
+
+
+def _data_reads(text: str):
+    """(step key, whole match, path after ``.data``) for each read whose first key is ``data``."""
+    for m in _STEP_READ_RE.finditer(text):
+        segs = _read_segments(m.group(2))
+        if segs[:1] == ["data"] and len(segs) > 1:
+            yield m.group(1), m.group(0), segs[1:]
+
+
 _NUMERIC_FILTERS = frozenset({"int", "float"})
 
 
@@ -412,31 +442,115 @@ def _result_key_findings(s: Step, spath: str, ops: dict[str, tuple[str, str]],
         return []
     out: list[CompileError] = []
     for sub, text in _step_strings(s):
-        for m in _RESULT_PATH_RE.finditer(text):
-            target = ops.get(m.group(1))
+        for key, whole, segs in _data_reads(text):
+            target = ops.get(key)
             if not target or target[0] == "__code_snippet__":
                 continue
             shape = store.shape_for(*target)
             cur = (shape or {}).get("keys", {}).get("data") if isinstance(shape, dict) else None
-            for seg in m.group(2).split(".")[1:]:
+            for seg in segs:
                 if not isinstance(cur, dict) or cur.get("kind") != "object" or not cur.get("keys"):
+                    break
+                if not isinstance(seg, str):
                     break
                 keys = cur["keys"]
                 if seg in keys:
                     cur = keys[seg]
                     continue
-                near = difflib.get_close_matches(seg, list(keys), n=1, cutoff=0.7)
+                near = _near_key(seg, list(keys))
                 if near:
                     out.append(CompileError(
                         code=ErrorCode.BAD_VALUE,
-                        message=(f"step {s.id!r} reads {m.group(0)} -- {seg!r} is not a key measured "
+                        message=(f"step {s.id!r} reads {whole} -- {seg!r} is not a key measured "
                                  f"on {target[0]}:{target[1]} (keys here: {sorted(keys)}); did you "
-                                 f"mean {near[0]!r}? A missing key renders empty at run time"),
+                                 f"mean {near!r}? A missing key renders empty at run time"),
                         path=f"{spath}.{sub}",
-                        suggestion=f"use `{m.group(0)[:-len(seg)]}{near[0]}`",
+                        suggestion=f"use `{_with_key(whole, seg, near)}`",
                         severity="warning",
                     ))
                 break
+    return out
+
+
+def _near_key(seg: str, keys: list[str]) -> str | None:
+    near = difflib.get_close_matches(seg, keys, n=1, cutoff=0.7)
+    return near[0] if near else None
+
+
+def _with_key(whole: str, seg: str, near: str) -> str:
+    """``whole`` with its last occurrence of ``seg`` swapped for ``near``."""
+    i = whole.rfind(seg)
+    return whole[:i] + near + whole[i + len(seg):] if i >= 0 else whole
+
+
+def _partial_point(payload: Any, segs: list[str | int]) -> tuple[str, str] | None:
+    """Walk a probed payload along a read's ``segs``. Return (what, where) at the first
+    null, empty list or empty object the read continues past, else None.
+
+    A read that ends on such a value is not a gap (it reads the value itself). A key missing
+    from a populated object is not one either: the typed walker reports that as an error."""
+    cur = payload
+    where = "data"
+    for seg in segs:
+        if cur == "null":
+            return ("null", where)
+        if isinstance(cur, list):
+            if not cur:
+                return ("an empty list", where)
+            if not isinstance(seg, int):
+                return None
+            cur = cur[0]
+            where += f"[{seg}]"
+        elif isinstance(cur, dict):
+            if "__repeated__" in cur:
+                return None
+            if not cur:
+                return ("an empty object", where)
+            if not isinstance(seg, str) or seg not in cur:
+                return None
+            cur = cur[seg]
+            where += f".{seg}"
+        else:
+            return None
+    return None
+
+
+def probed_read_findings(coll: Collection,
+                         probed: dict[tuple[str, str], dict[str, Any]]) -> list[CompileError]:
+    """Warnings for downstream reads a live probe cannot vouch for.
+
+    ``probed`` maps (playbook name, step key) to that connector step's live probe outcome:
+    ``{"ok": bool, "payload": <run_op output_shape> | None, "reason": str}``. Reads that a
+    populated probed object already answers are left to the typed walker, which errors on a
+    key missing from it. This check warns where the sample cannot settle the read: the probe
+    failed, or a read continues past a null, an empty list or an empty object.
+    """
+    out: list[CompileError] = []
+    for pi, pb in enumerate(coll.playbooks):
+        for si, s in enumerate(pb.steps):
+            spath = f"playbooks[{pi}].steps[{si}]"
+            for sub, text in _step_strings(s):
+                for key, whole, segs in _data_reads(text):
+                    outcome = probed.get((pb.name, key))
+                    if outcome is None:
+                        continue
+                    if not outcome.get("ok"):
+                        out.append(CompileError(
+                            code=ErrorCode.PROBE_UNVERIFIED_READ,
+                            message=(f"step {s.id!r} reads {whole} but the live probe of "
+                                     f"{key!r} failed ({outcome.get('reason') or 'no reason'}), "
+                                     f"so the key is not checked against a live shape"),
+                            path=f"{spath}.{sub}", severity="warning"))
+                        continue
+                    found = _partial_point(outcome.get("payload"), segs)
+                    if found is None:
+                        continue
+                    why, at = found
+                    out.append(CompileError(
+                        code=ErrorCode.PROBE_UNVERIFIED_READ,
+                        message=(f"step {s.id!r} reads {whole}, but the live probe of {key!r} "
+                                 f"returned {why} at {at}, so the keys below it are not checked"),
+                        path=f"{spath}.{sub}", severity="warning"))
     return out
 
 

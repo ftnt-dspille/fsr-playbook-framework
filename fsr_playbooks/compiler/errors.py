@@ -24,6 +24,9 @@ class ErrorCode(str, Enum):
     DUPLICATE_STEP_ID = "duplicate_step_id"
     NO_TRIGGER = "no_trigger"
     BAD_VALUE = "bad_value"
+    # A downstream read of a live-probed connector step that the probe sample cannot settle
+    # (the probe failed, or the sample is null or empty where the read goes on).
+    PROBE_UNVERIFIED_READ = "probe_unverified_read"
     # A step no route from the trigger reaches -- it can never run. A warning at
     # compile (an appliance playbook may carry a parked step and must still
     # round-trip); `verify_playbook` promotes it to a required fix, because an

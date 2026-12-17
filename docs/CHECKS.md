@@ -34,7 +34,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 - **1. Autofix** (2 sites): Mechanical YAML foot-gun fixes before parsing (pipeline.compile_yaml).
 - **2. Parse** (99 sites): YAML to IR (parser.parse_yaml); readiness block parsing.
 - **3. Normalize** (1 sites): Step bracket refs coerced to dotted form (step_bracket_refs).
-- **4. Lint** (26 sites): Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, picklist names, Jinja traps.
+- **4. Lint** (28 sites): Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, picklist names, Jinja traps.
 - **5. Resolve** (179 sites): Resolver and typed args: catalog lookups, auto-rewrites, instance guard.
 - **6. Argument and corpus validation** (6 sites): ArgValidator and CorpusValidator against the catalog.
 - **7. Connector output rewrite** (3 sites): Warn-and-fix rewrite of connector output refs (connector_output_refs).
@@ -55,7 +55,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 1. Autofix | 2 | 0 | 2 | 0 | 0 | 0 |
 | 2. Parse | 99 | 88 | 11 | 0 | 0 | 0 |
 | 3. Normalize | 1 | 0 | 1 | 0 | 0 | 0 |
-| 4. Lint | 26 | 4 | 15 | 3 | 4 | 0 |
+| 4. Lint | 28 | 4 | 17 | 3 | 4 | 0 |
 | 5. Resolve | 179 | 124 | 48 | 4 | 3 | 0 |
 | 6. Argument and corpus validation | 6 | 3 | 3 | 0 | 0 | 0 |
 | 7. Connector output rewrite | 3 | 0 | 3 | 0 | 0 | 0 |
@@ -67,7 +67,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 13. Publish gate | 4 | 4 | 0 | 0 | 0 | 0 |
 | 14. MCP compile tools | 0 | 0 | 0 | 0 | 0 | 0 |
 | 15. Off the compile path | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Total** | **406** | | | | | **0** |
+| **Total** | **408** | | | | | **0** |
 
 ## 0. Entry
 
@@ -214,15 +214,17 @@ Raw-text and parsed-IR lint (linter.lint): snippets, mock results, decisions, pi
 
 | Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Landed |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `compiler/jinja_traps.py::_check_methods` | 135 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | Jinja reference … in step …: '.…' resolves to the dict METHOD, not a key named … (Jinja tries attributes before items) -- it renders as '<built-in method …>' and a loop … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_default_none` | 170 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: `\| default(...) \| …` -- default() only replaces an UNDEFINED value; a field that is present but null stays None and `…` fails at run time (live: "object of type … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 216 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to field … -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 240 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | code_snippet … inlines the whole output of step … into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 257 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to a record field -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_check_step` | 267 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_for_each_findings` | 337 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … for_each reads vars.…, which is set to the literal … -- not a list. FortiSOAR fails the step at run time with "CS-WF-3: Invalid format of value for for_each loop"… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_numeric_filter_findings` | 382 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … applies `\| …` to text that is not a number -- Jinja returns 0 silently, so the field stores 0 and the run finishes green (live on 8.0.1: n=[0] for 'abc') | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/jinja_traps.py::_result_key_findings` | 431 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step … reads … -- … is not a key measured on …:… (keys here: …); did you mean …? A missing key renders empty at run time | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_methods` | 139 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | Jinja reference … in step …: '.…' resolves to the dict METHOD, not a key named … (Jinja tries attributes before items) -- it renders as '<built-in method …>' and a loop … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_default_none` | 174 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step …: `\| default(...) \| …` -- default() only replaces an UNDEFINED value; a field that is present but null stays None and `…` fails at run time (live: "object of type … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 220 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to field … -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 244 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | code_snippet … inlines the whole output of step … into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 261 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes an ISO date string to a record field -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading "boolean ... datetime" error | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_check_step` | 271 | `bad_value` (BAD_VALUE) | -- | dynamic | value | catalog-db | step … writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_for_each_findings` | 367 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … for_each reads vars.…, which is set to the literal … -- not a list. FortiSOAR fails the step at run time with "CS-WF-3: Invalid format of value for for_each loop"… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_numeric_filter_findings` | 412 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | step … applies `\| …` to text that is not a number -- Jinja returns 0 silently, so the field stores 0 and the run finishes green (live on 8.0.1: n=[0] for 'abc') | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::_result_key_findings` | 463 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step … reads … -- … is not a key measured on …:… (keys here: …); did you mean …? A missing key renders empty at run time | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
+| `compiler/jinja_traps.py::probed_read_findings` | 539 | `probe_unverified_read` (PROBE_UNVERIFIED_READ) | -- | warning | -- | catalog-db | step … reads … but the live probe of … failed (…), so the key is not checked against a live shape | A read of a live-probed step that the probe sample cannot check: the probe failed, or the sample is null or empty where the read goes on. A key the populated sample lacks is an error instead. | code-only | main |
+| `compiler/jinja_traps.py::probed_read_findings` | 550 | `probe_unverified_read` (PROBE_UNVERIFIED_READ) | -- | warning | -- | catalog-db | step … reads …, but the live probe of … returned … at …, so the keys below it are not checked | A read of a live-probed step that the probe sample cannot check: the probe failed, or the sample is null or empty where the read goes on. A key the populated sample lacks is an error instead. | code-only | main |
 | `compiler/linter.py::_scan_norway` | 101 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | display value … is parsed as a YAML 1.1 boolean; the route label will not match at runtime. Quote it. | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_check_step_id_uuid` | 136 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | step id … is a UUID; FSR step ids should be short slugs you can reference from `next:` and `branches:` (the compiler generates real UUIDs at emit time) | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/linter.py::_check_doubled_iri.walk` | 162 | `bad_value` (BAD_VALUE) | -- | error | value | catalog-db | … puts /api/3/<module>/ in front of an @id, which is already a full IRI -- it renders /api/3/<module>//api/3/... and the call fails with 'No route found' | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
@@ -544,14 +546,14 @@ verify_playbook: per-step schema checks, op and record checks, structure fixes.
 | `compiler/record_op_checks.py::check_connector_config` | 340 | `connector_config_missing` [issue-dict] | -- | error | connector | catalog-db, box-warmed catalog | connector … has no configuration on the target -- a step with an empty config cannot bind | The connector has no configuration on the target, so an empty config cannot bind. | code-only | main |
 | `compiler/record_op_checks.py::check_connector_config` | 352 | `connector_config_no_default` [issue-dict] | -- | warning | connector | catalog-db, box-warmed catalog | connector … has configuration(s) but none is marked default; an empty config may fail to bind | Configurations exist but none is the default, so an unpinned step may bind to nothing. | code-only | main |
 | `mcp_server/tools_analysis.py::precheck_connector_installed` | 1430 | `no_live_fsr` [kw-code] | -- | error | -- | catalog-db, live call | -- | No box is configured, so a check that needs the live appliance could not run. The result is partial, not a pass. | code-only | main |
-| `mcp_server/tools_verify.py::_per_step_schema_checks` | 467 | `required_op_param_missing` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | connector … not found in store | A connector operation's required parameter is not set, so the call fails. | message-asserted | main |
-| `mcp_server/tools_verify.py::_per_step_schema_checks` | 488 | `op_param_unknown` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | operation … not found on connector …, and no close matches exist -- connector may be installed but not yet probed, or the op name is wrong | A connector parameter the operation does not declare. | code-only | main |
-| `mcp_server/tools_verify.py::_per_step_schema_checks` | 553 | `required_op_param_missing` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | manual_input type=InputBased requires at least one `inputs[]` entry | A connector operation's required parameter is not set, so the call fails. | code-only | main |
-| `mcp_server/tools_verify.py::_per_step_schema_checks` | 564 | `branch_target_missing` [issue-dict] | -- | error | graph | catalog-db, box-warmed catalog, live call | decision branch … targets step … which does not exist | A branch names a target step that does not exist. | message-asserted | main |
-| `mcp_server/tools_verify.py::_per_step_schema_checks` | 580 | `workflow_reference_unresolvable` [issue-dict] | -- | warning | graph | catalog-db, box-warmed catalog, live call | workflow_reference target … not in this collection | A workflow_reference target names no playbook, so the child call has nothing to run. | code-only | main |
-| `mcp_server/tools_verify.py::verify_playbook` | 845 | `effect_value_unlinked` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | step … writes to … using only literal values -- no field carries a result from an earlier enrichment or decision. Confirm the outcome you computed is actually written. | A record write built only from literals, so no link to the trigger or a prior step. | code-only | main |
-| `mcp_server/tools_verify.py::verify_playbook` | 869 | `no_effect_step` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect st… | A playbook with no step that changes state, which is usually a missing action. | code-only | main |
-| `mcp_server/tools_verify.py::_elision_fixes` | 1088 | `elided_document` [issue-dict] | `structure` | error | -- | catalog-db | the YAML contains …, so it is not the whole playbook. Send the complete document, or use edit_playbook(operations=[...]) to change the open playbook without re-typing it. | A YAML elision marker left in the playbook text, which is not valid content. | code-only | main |
+| `mcp_server/tools_verify.py::_per_step_schema_checks` | 507 | `required_op_param_missing` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | connector … not found in store | A connector operation's required parameter is not set, so the call fails. | message-asserted | main |
+| `mcp_server/tools_verify.py::_per_step_schema_checks` | 528 | `op_param_unknown` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | operation … not found on connector …, and no close matches exist -- connector may be installed but not yet probed, or the op name is wrong | A connector parameter the operation does not declare. | code-only | main |
+| `mcp_server/tools_verify.py::_per_step_schema_checks` | 593 | `required_op_param_missing` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | manual_input type=InputBased requires at least one `inputs[]` entry | A connector operation's required parameter is not set, so the call fails. | code-only | main |
+| `mcp_server/tools_verify.py::_per_step_schema_checks` | 604 | `branch_target_missing` [issue-dict] | -- | error | graph | catalog-db, box-warmed catalog, live call | decision branch … targets step … which does not exist | A branch names a target step that does not exist. | message-asserted | main |
+| `mcp_server/tools_verify.py::_per_step_schema_checks` | 620 | `workflow_reference_unresolvable` [issue-dict] | -- | warning | graph | catalog-db, box-warmed catalog, live call | workflow_reference target … not in this collection | A workflow_reference target names no playbook, so the child call has nothing to run. | code-only | main |
+| `mcp_server/tools_verify.py::verify_playbook` | 892 | `effect_value_unlinked` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | step … writes to … using only literal values -- no field carries a result from an earlier enrichment or decision. Confirm the outcome you computed is actually written. | A record write built only from literals, so no link to the trigger or a prior step. | code-only | main |
+| `mcp_server/tools_verify.py::verify_playbook` | 916 | `no_effect_step` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect st… | A playbook with no step that changes state, which is usually a missing action. | code-only | main |
+| `mcp_server/tools_verify.py::_elision_fixes` | 1135 | `elided_document` [issue-dict] | `structure` | error | -- | catalog-db | the YAML contains …, so it is not the whole playbook. Send the complete document, or use edit_playbook(operations=[...]) to change the open playbook without re-typing it. | A YAML elision marker left in the playbook text, which is not valid content. | code-only | main |
 
 ## 12. Verify live probe
 
@@ -601,6 +603,7 @@ Compiler modules not reached from compile or verify (see the Importers column).
 | `NON_BOOLEAN_CONDITION` | `non_boolean_condition` | 1 | -- |
 | `NO_TRIGGER` | `no_trigger` | 2 | structure |
 | `PARSE_ERROR` | `parse_error` | 6 | structure |
+| `PROBE_UNVERIFIED_READ` | `probe_unverified_read` | 2 | -- |
 | `STALE_CATALOG` | `stale_catalog` | 1 | -- |
 | `UNKNOWN_CONNECTOR` | `unknown_connector` | 1 | connector |
 | `UNKNOWN_CONNECTOR_CONFIG` | `unknown_connector_config` | 1 | connector |
@@ -785,7 +788,7 @@ probe, publish or run). A row with a live engine is a live call.
 |---|---|---|---|---|---|
 | `compiler/jinja_checks.py::<module>` | 61 | `Environment` | local Jinja2 (no sandbox) | 8. Validate | No render. Parses each template (syntax) and checks filter and test names against the packaged registry. |
 | `compiler/jinja_render.py::<module>` | 23 | `Environment` | local Jinja2 (no sandbox) | 9. Reference lint | No render. AST scan of bare names; flags names not in Jinja builtins, FSR globals or locals. |
-| `compiler/jinja_traps.py::<module>` | 66 | `Environment` | local Jinja2 (no sandbox) | 4. Lint | No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run. |
+| `compiler/jinja_traps.py::<module>` | 70 | `Environment` | local Jinja2 (no sandbox) | 4. Lint | No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run. |
 | `compiler/jinja_typing.py::filter_chains` | 278 | `Environment` | local Jinja2 (no sandbox) | 5. Resolve | No render. Parses an expression to infer the terminal type of a filter chain. |
 | `compiler/local_render.py::_env` | 170 | `SandboxedEnvironment` | local Jinja2 sandbox | 11. Verify (MCP gate) | Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty. |
 | `compiler/local_render.py::render` | 206 | `render` | local Jinja2 template | 11. Verify (MCP gate) | Renders in a sandbox against a sample trigger record and recorded connector shapes, with no box. Reports the reads that come out empty. |
@@ -871,7 +874,9 @@ Operators recognised by `typed_args/trigger.py` (string literals): `!=`, `<`, `<
 | `compiler/grounded_shapes.py::GroundedShapeStore.shape_for` | 0 | catalog-db |
 | `compiler/grounded_shapes.py::_list_item_shape` | 0 | offline |
 | `compiler/grounded_shapes.py::merge_shape` | 0 | offline |
+| `compiler/grounded_shapes.py::shape_from_inferred` | 0 | offline |
 | `compiler/grounded_shapes.py::shape_from_value` | 0 | offline |
+| `compiler/grounded_shapes.py::step_envelope_from_inferred` | 0 | catalog-db |
 | `compiler/corpus_validator.py::CorpusValidator._validate_step` | 2 | offline |
 | `compiler/corpus_validator.py::CorpusValidator.validate` | 0 | offline |
 | `compiler/corpus_validator.py::_is_enum_value` | 0 | offline |
@@ -925,8 +930,8 @@ are MCP tools of the FortiSOAR server, not of this repository, so they are not l
 | `compiler/prewrite.py` | 17 | 3 | catalog-db, offline | 8 | Publish gate: refuses a write that silently drops fields from the live playbook unless the caller acknowledges each drop. |
 | `compiler/effect_inventory.py` | 6 | 0 | catalog-db, offline | 1 | Effect inventory: a record write built only from literals, and a playbook with no effect step (nudges). |
 | `compiler/skill_verify.py` | 4 | 0 | catalog-db, offline | 5 | Skill wiring verification: renders each wired ref and checks it resolves before push. |
-| `mcp_server/tools_verify.py` | 33 | 8 | box-warmed catalog, catalog-db, live call, offline | 15 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
-| `mcp_server/tools_execution.py` | 59 | 1 | box-warmed catalog, catalog-db, live call, offline | 22 | Publish and live checks: live op validation, connector healthcheck, prewrite gate. Operation failures are not listed as checks. |
+| `mcp_server/tools_verify.py` | 35 | 8 | box-warmed catalog, catalog-db, live call, offline | 16 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
+| `mcp_server/tools_execution.py` | 59 | 1 | box-warmed catalog, catalog-db, live call, offline | 23 | Publish and live checks: live op validation, connector healthcheck, prewrite gate. Operation failures are not listed as checks. |
 | `compiler/parser.py` | 12 | 63 | box-warmed catalog, catalog-db, offline | 32 | YAML autofixes (mechanical foot-gun repairs, each reported as a warning), applied before the parse. |
 
 ## Scope
@@ -934,10 +939,10 @@ are MCP tools of the FortiSOAR server, not of this repository, so they are not l
 Forwarders: 4 emission calls pass on a code they receive from a caller, so their
 codes are the callers' sites above and are not listed twice. Forwarding sites:
 
-- `compiler/errors.py::CompileError.to_dict` line 90 (issue-dict)
+- `compiler/errors.py::CompileError.to_dict` line 93 (issue-dict)
 - `compiler/typed_walker.py::Diagnostic.to_dict` line 55 (issue-dict)
 - `mcp_server/_shared.py::_serialize_compiler_error` line 203 (issue-dict)
-- `mcp_server/tools_verify.py::verify_playbook` line 746 (issue-dict)
+- `mcp_server/tools_verify.py::verify_playbook` line 786 (issue-dict)
 
 Scanned: every module under `fsr_playbooks/` except tests and the packages `llm/`, `harness/`,
 `agent/` (the LLM agent loop, documented in `docs/GUARDS.md`). Run-time error envelopes of the

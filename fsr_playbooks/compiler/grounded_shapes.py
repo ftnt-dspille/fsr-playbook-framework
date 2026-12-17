@@ -77,6 +77,51 @@ def shape_from_value(value: Any, _depth: int = 0) -> Shape:
     return _scalar("any")
 
 
+_INFERRED_SCALARS = {"str": "string", "int": "integer", "float": "float", "bool": "boolean"}
+
+
+def shape_from_inferred(shape: Any, _depth: int = 0) -> Shape:
+    """Convert a run-time ``_infer_shape`` descriptor into a walker `Shape`.
+
+    The live probe (``run_op``) reports ``output_shape`` in the mcp-server vocabulary:
+    ``"str"``/``"int"``/``"float"``/``"bool"``/``"null"`` leaves, ``[item]`` lists (``[]`` when
+    empty) and ``{key: shape}`` dicts. The typed walker reads ``{"kind": ...}`` shapes, so
+    the probe result must be converted before the walk. Degrades to ``unknown`` wherever the
+    sample cannot prove a key set: a null leaf, an empty list (no item to type), an unparseable
+    value, and a homogeneous map that ``_infer_shape`` collapsed (``__repeated__``).
+    """
+    if _depth > _MAX_DEPTH:
+        return {"kind": "unknown", "reason": "probe nested too deep"}
+    if isinstance(shape, str):
+        if shape in _INFERRED_SCALARS:
+            return _scalar(_INFERRED_SCALARS[shape])
+        if shape == "null":
+            return {"kind": "unknown", "reason": "probe value was null"}
+        return {"kind": "unknown", "reason": "probe value not typed"}
+    if isinstance(shape, list):
+        if not shape:
+            return {"kind": "list", "item": {"kind": "unknown", "reason": "probe list was empty"}}
+        return {"kind": "list", "item": shape_from_inferred(shape[0], _depth + 1)}
+    if isinstance(shape, dict):
+        if "__repeated__" in shape:
+            return {"kind": "unknown", "reason": "probe map was collapsed (homogeneous entries)"}
+        return {"kind": "object",
+                "keys": {str(k): shape_from_inferred(v, _depth + 1) for k, v in shape.items()}}
+    return {"kind": "unknown", "reason": "probe shape missing"}
+
+
+def step_envelope_from_inferred(output_shape: Any) -> Shape:
+    """The walker shape of a connector step: the step envelope with the probed payload under
+    ``data``. Matches the envelope a recorded run stores (``data``, ``status``, ``message``,
+    ``operation``), so ``vars.steps.<step>.data.<path>`` is checked against the probe."""
+    return {"kind": "object", "keys": {
+        "data": shape_from_inferred(output_shape),
+        "status": _scalar("string"),
+        "message": _scalar("string"),
+        "operation": _scalar("string"),
+    }}
+
+
 def _list_item_shape(items: list, depth: int) -> Shape:
     """Fold a list's elements into one item shape by merging element shapes.
 
