@@ -11,6 +11,8 @@ from typing import Any
 from .arg_validator import ArgValidator
 from .connector_output_refs import rewrite_connector_output_refs
 from .corpus_validator import CorpusValidator
+from .default_null_refs import normalize_default_null_refs
+from .dict_method_refs import normalize_dict_method_refs
 from .emitter import emit
 from .errors import CompileError, ErrorCode
 from .find_picklist_labels import normalize_find_picklist_labels
@@ -187,6 +189,10 @@ def compile_yaml(
     # `vars.steps['Get_Joke']` renders empty at runtime; coerce it to the dotted
     # form before any check reads the references (validator, lint, typed walk).
     all_warnings.extend(normalize_step_bracket_refs(coll))
+    # `.items` / `.keys` ... with no call resolve to the dict METHOD; read the key instead.
+    all_warnings.extend(normalize_dict_method_refs(coll))
+    # `| default([]) | length` fails on a present-but-null field; add the boolean flag.
+    all_warnings.extend(normalize_default_null_refs(coll))
 
     def _blocked(errs: list[CompileError]) -> CompileResult:
         # Attach teaching examples to errors on high-foot-gun step types (0b).
