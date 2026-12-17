@@ -1,0 +1,35 @@
+collection: FSRPB Probe 17r Result Key Absent Readback
+description: Readback variant of 17 -- connector result key typo (itme) written to a record.
+visible: true
+playbooks:
+- name: FSRPB Probe 17r Result Key Absent Readback
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Parse xml
+  - name: Parse xml
+    type: connector
+    next: Read value
+    connector: cyops_utilities
+    operation: xml_to_dictionary
+    config: ''
+    params:
+      xml: <root><item>1</item></root>
+  - name: Read value
+    type: set_variable
+    next: Write readback
+    vars:
+      item_value: '{{ vars.steps.Parse_xml.data.root.itme | string }}'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 17r readback
+      description: readback=[{{ vars.item_value }}]
+    step_variables: []
+  - name: Done
+    type: end

@@ -15,8 +15,10 @@ Two deterministic, high-payoff gaps the pilot's render-path extractor left open
   ``| filter`` and ``is test`` name against the known set (jinja2 built-ins ∪ the
   FortiSOAR custom catalog shipped in ``_data/jinja_filters.json``, generated from
   the Jinja-editor widget by ``tooling/extract_jinja_filters.js``) and emit a
-  ``difflib`` did-you-mean. **Filters stay warning-severity** -- the catalog is a
-  curated subset, so a truly-custom-but-real filter shouldn't hard-block.
+  ``difflib`` did-you-mean. **Unknown filters are errors** (proven-slips row 12): a name in
+  none of the known sets -- built-ins, FSR, Ansible, or the probed ``jinja_filter_probes``
+  table of the reference DB -- fails the render with "No filter named". Tests stay advisory
+  unless the appliance registry is loaded (below).
   **Unknown tests are errors** when the packaged DB carries the
   backend-introspected ``jinja_tests`` registry harvested off the live workflow
   engine (``probe_jinja_backend``): absence there is appliance-authoritative and
@@ -175,8 +177,9 @@ def check_jinja(value: Any, *, step_id: str, path: str,
 
     Emits ``jinja_syntax_error`` (error) for un-parseable templates and
     ``unknown_jinja_filter`` for filter/test names outside the known set --
-    warning for *filters* (curated catalog), error for *tests* when the
-    backend-introspected appliance registry (``_LIVE_TESTS``) is loaded. A
+    error for *filters* (in none of the known sets: it fails the render), error for
+    *tests* when the backend-introspected appliance registry (``_LIVE_TESTS``) is loaded,
+    and warning for other tests. A
     template that fails to parse is skipped for the filter check (we
     have no AST), so each template yields at most a syntax finding *or*
     filter findings, not both.
