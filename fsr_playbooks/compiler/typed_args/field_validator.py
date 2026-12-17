@@ -333,7 +333,7 @@ class FieldValueValidator:
                         isinstance(v, str) and _is_numeric_string(v)
                     ):
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_record",
                             message=(
                                 f"field {field!r} is type integer; "
                                 f"value[{i}] {v!r} is not a valid integer"
@@ -344,7 +344,7 @@ class FieldValueValidator:
             elif isinstance(value, str) and not _is_numeric_string(value):
                 # String that's not a number (and not int)
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=(
                         f"field {field!r} is type integer; "
                         f"value {value!r} is not a valid integer"
@@ -354,7 +354,7 @@ class FieldValueValidator:
                 ))
             elif not isinstance(value, (int, str)):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=(
                         f"field {field!r} is type integer; "
                         f"value {value!r} is not a valid integer"
@@ -368,7 +368,7 @@ class FieldValueValidator:
                 for i, v in enumerate(value):
                     if not isinstance(v, str):
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_record",
                             message=(
                                 f"field {field!r} is type text; "
                                 f"value[{i}] {v!r} is not a string"
@@ -378,7 +378,7 @@ class FieldValueValidator:
                         ))
             elif not isinstance(value, str):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=(
                         f"field {field!r} is type text; "
                         f"value {value!r} is not a string"
@@ -406,7 +406,7 @@ class FieldValueValidator:
                         continue
                     if not _is_booly(v):
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_record",
                             message=(
                                 f"field {field!r} is type boolean; "
                                 f"value[{i}] {v!r} is not a valid boolean "
@@ -417,7 +417,7 @@ class FieldValueValidator:
                         ))
             elif not _is_booly(value):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=(
                         f"field {field!r} is type boolean; "
                         f"value {value!r} is not a valid boolean "

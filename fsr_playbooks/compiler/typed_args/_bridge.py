@@ -77,6 +77,7 @@ def validate_args(
                 message=err["msg"],
                 path=loc_to_path(path, err["loc"]),
                 severity="error",
+                check="value_typed_args" if code is ErrorCode.BAD_VALUE else None,
             ))
         # Still surface any warnings recorded before the raise.
         errors.extend(context["warnings"])

@@ -54,7 +54,7 @@ def _rewrite_block(block: str, renames: dict[str, str], step_id: str,
         for pat, repl in _ref_patterns(old, new):
             def _sub(m: re.Match, old: str = old, new: str = new, repl: str = repl) -> str:
                 fixes.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"rewrote `{m.group(0)}` -> `{repl}`: the variable is stored as "
                              f"{old!r} but Jinja reads a dash or dot as an operator or an "
                              f"attribute, so this reference misses the value"),
@@ -122,7 +122,7 @@ def _plan(pb: Playbook, errors: list[CompileError]) -> dict[str, str]:
                     break
         if reason is not None:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="error",
+                code=ErrorCode.BAD_VALUE, check="value_ref", severity="error",
                 message=(f"set_variable key {key!r} has a dash or dot and cannot be "
                          f"renamed safely: {reason}"),
                 path=f"{pb.name}",
@@ -156,7 +156,7 @@ def normalize_var_key_names(coll: Collection) -> list[CompileError]:
                 new = renames[old]
                 item["name"] = new
                 fixes.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"renamed set_variable key {old!r} -> {new!r}: FortiSOAR "
                              f"stores the dashed or dotted name, but Jinja cannot "
                              f"address it, so readers of the value got an error or an "

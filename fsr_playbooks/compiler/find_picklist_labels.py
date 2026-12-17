@@ -72,7 +72,7 @@ def _rewrite_leaf(f: dict, module: str, conn: sqlite3.Connection, instance: bool
         iri = iris[v]
         if not instance:
             fixes.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="warning",
+                code=ErrorCode.BAD_VALUE, check="value_picklist", severity="warning",
                 message=(f"find_record filter on picklist field {field!r} compares the label "
                          f"{v!r}; FortiSOAR stores the item's IRI, so this filter matches "
                          f"nothing. The catalog is not from a box, so the IRI was not "
@@ -83,7 +83,7 @@ def _rewrite_leaf(f: dict, module: str, conn: sqlite3.Connection, instance: bool
             out.append(v)
             continue
         fixes.append(CompileError(
-            code=ErrorCode.BAD_VALUE, severity="warning",
+            code=ErrorCode.BAD_VALUE, check="value_picklist", severity="warning",
             message=(f"rewrote the find_record filter on picklist field {field!r} from the label "
                      f"{v!r} to the item's IRI {iri!r}: a picklist field holds the IRI, so the "
                      f"label matched nothing at run time"),

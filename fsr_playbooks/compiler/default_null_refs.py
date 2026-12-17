@@ -41,7 +41,7 @@ def _rewrite_block(block: str, step_id: str, fixes: list[CompileError]) -> str:
         arg = m.group("arg").strip()
         fixed = f"{m.group('head')}{arg}, true{m.group('tail')}"
         fixes.append(CompileError(
-            code=ErrorCode.BAD_VALUE, severity="warning",
+            code=ErrorCode.BAD_VALUE, check="value_jinja", severity="warning",
             message=(f"rewrote `{m.group(0).strip()}` -> `{fixed.strip()}` before "
                      f"`| {m.group('next')}`: default() alone replaces only an undefined value, "
                      f"so a field that is present but null stays None and `{m.group('next')}` "

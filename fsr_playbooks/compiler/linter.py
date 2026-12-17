@@ -98,7 +98,7 @@ def _scan_norway(text: str) -> list[CompileError]:
         tok = m.group(1)
         ln_no = text.count("\n", 0, m.start()) + 1
         errs.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_lint",
             message=(f"display value {tok!r} is parsed as a YAML 1.1 "
                      "boolean; the route label will not match at runtime. "
                      "Quote it."),
@@ -133,7 +133,7 @@ def _check_step_id_uuid(s: Step, pi: int, si: int) -> CompileError | None:
         return None
     suggestion = _slugify(s.name or "step")
     return CompileError(
-        code=ErrorCode.BAD_VALUE,
+        code=ErrorCode.BAD_VALUE, check="value_lint",
         message=(f"step id {s.id!r} is a UUID; FSR step ids should be "
                  f"short slugs you can reference from `next:` and "
                  f"`branches:` (the compiler generates real UUIDs at "
@@ -159,7 +159,7 @@ def _check_doubled_iri(s: Step, pi: int, si: int) -> list[CompileError]:
     def walk(v, path):
         if isinstance(v, str) and _DOUBLED_IRI_RE.search(v):
             errs.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_lint",
                 message=(f"{path} puts /api/3/<module>/ in front of an @id, which is already a "
                          f"full IRI -- it renders /api/3/<module>//api/3/... and the call fails "
                          f"with 'No route found'"),
@@ -193,7 +193,7 @@ def _check_step_name(s: Step, pi: int, si: int) -> CompileError | None:
     fixed = _DISALLOWED_RUNS.sub("_", name).strip("_") or "step"
     s.name = fixed
     return CompileError(
-        code=ErrorCode.BAD_VALUE,
+        code=ErrorCode.BAD_VALUE, check="value_lint",
         severity="warning",
         message=(f"step name {name!r} contains characters outside "
                  "[A-Za-z0-9 _] (the FSR designer rejects these on save) "
@@ -235,7 +235,7 @@ def _check_mock_result(s: Step, pi: int, si: int) -> CompileError | None:
            "this Fetch step has no mock_result; --mock runs will return "
            "an empty payload, hiding downstream wiring bugs")
     return CompileError(
-        code=ErrorCode.BAD_VALUE,
+        code=ErrorCode.BAD_VALUE, check="value_lint",
         message=(f"step {name!r} has no `mock_result`. {why}."),
         path=f"playbooks[{pi}].steps[{si}].arguments.mock_result",
         suggestion="add a mock_result with a representative payload",
@@ -362,7 +362,7 @@ def _check_raise_exception_mock(s: Step, pi: int, si: int) -> CompileError | Non
     if any(k in args for k in ("mock_result", "mockResult")):
         return None  # has a mock, so the behavior is at least intentional
     return CompileError(
-        code=ErrorCode.BAD_VALUE,
+        code=ErrorCode.BAD_VALUE, check="value_lint",
         message=(
             f"step {(s.name or s.id)!r} calls cyops_utilities.raise_exception "
             f"without a mock_result. Under useMockOutput=true it returns null "
@@ -395,7 +395,7 @@ def _check_find_record_mock_shape(s: Step, pi: int, si: int) -> CompileError | N
         return None  # already a list or absent
     if "data" in mock or "status" in mock:
         return CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_lint",
             message=(
                 f"find_record step {(s.name or s.id)!r} has a mock_result "
                 f"with envelope keys (data/status) but find_record's real "
@@ -440,7 +440,7 @@ def _check_message_record(s: Step, pi: int, si: int) -> CompileError | None:
         return None
     name = s.name or s.id or "?"
     return CompileError(
-        code=ErrorCode.BAD_VALUE,
+        code=ErrorCode.BAD_VALUE, check="value_lint",
         severity="warning",
         message=(
             f"step {name!r} has a `message:` block (comment) without an "
@@ -588,7 +588,7 @@ def _check_trigger_record_overwrite(s: Step, pi: int, si: int) -> list[CompileEr
             continue
         name = s.name or s.id or "?"
         out.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_lint",
             severity="warning",
             message=(
                 f"step {name!r} replaces the {field} of the record that started "
@@ -709,7 +709,7 @@ def _check_mock_step_data_refs(pb, pi: int) -> list[CompileError]:
                 # op field; for a code_snippet, it is `code_output`).
                 correct = f"vars.steps.{key}.{field}"
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_lint",
                     severity="warning",
                     message=(
                         f"step {s.name or s.id!r} reads "
@@ -847,7 +847,7 @@ def _check_tojson_booleans(s: Step, pi: int, si: int) -> CompileError | None:
         for pat in _DANGEROUS:
             if pat.search(expr):
                 return CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_lint",
                     severity="warning",
                     message=(
                         f"code_snippet step {s.name or s.id!r} uses `| tojson` "
@@ -1112,7 +1112,7 @@ def _check_workflow_ref_child_terminal(coll, pb, pi: int) -> list:
 
         if not exported and has_end:
             errs.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_lint",
                 severity="warning",
                 message=(
                     f"workflow_reference step {s.name or s.id!r} targets "
@@ -1146,7 +1146,7 @@ def _check_workflow_ref_child_terminal(coll, pb, pi: int) -> list:
                             continue
                         if field not in exported:
                             errs.append(CompileError(
-                                code=ErrorCode.BAD_VALUE,
+                                code=ErrorCode.BAD_VALUE, check="value_lint",
                                 severity="warning",
                                 message=(
                                     f"step {ds.name or ds.id!r} reads "
