@@ -62,9 +62,10 @@ def _hits(findings: list[str], needle: str) -> list[str]:
     "{{ vars.steps.Get.data.code_output.values | list }}",
     "{{ vars.steps.Get.data.code_output.keys | length }}",
 ])
-def test_dict_method_attribute_is_an_error(expr):
+def test_dict_method_attribute_warns(expr):
+    # A warning: compile rewrites the uncalled name to the key (dict_method_refs).
     hits = _hits(_lint(_set_var(expr)), "dict METHOD")
-    assert hits and hits[0].startswith("error"), hits
+    assert hits and hits[0].startswith("warning"), hits
 
 
 @pytest.mark.parametrize("expr", [

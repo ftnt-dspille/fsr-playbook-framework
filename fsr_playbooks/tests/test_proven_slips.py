@@ -6,6 +6,7 @@ FortiSOAR box and run only when FSRPB_BOX_DB points at one (skipped otherwise).
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -552,15 +553,25 @@ def _has(items, code, severity, needle):
 
 
 @pytest.mark.parametrize("text, code, needle", [
-    (R01, "bad_value", "METHOD"),
     (R03, "bad_value", ".data"),
     (R07, "bad_value", "stepz"),
     (R12, "unknown_jinja_filter", "lenght"),
     (R13, "non_boolean_condition", "vars.count"),
-    (R18, "bad_value", "values"),
 ])
 def test_proven_slip_is_error_offline(text, code, needle):
     assert _has(_errs(text), code, "error", needle)
+
+
+@pytest.mark.parametrize("text, names", [(R01, ["items"]), (R18, ["values", "get"])])
+def test_dict_method_slip_is_rewritten_to_the_key(text, names):
+    # Rows 01/18: an uncalled dict-method name is compiled to the key lookup (it can only
+    # mean the key) and reported as a warning so the source gets fixed too.
+    res = compile_yaml(text, _SLIM_DB)
+    assert not [e for e in res.errors if e.severity == "error" and "METHOD" in e.message]
+    blob = json.dumps(res.fsr_json) if res.fsr_json else ""
+    for n in names:
+        assert f'[\\"{n}\\"]' in blob, n
+        assert _has(_errs(text), "bad_value", "warning", f".{n}")
 
 
 def test_default_null_length_stays_a_warning_with_the_live_message():
