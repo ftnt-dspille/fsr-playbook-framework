@@ -273,6 +273,7 @@ class ConnectorArgsMixin:
         def config_agent_ids(self, connector: str, config_name: str) -> list[str]: ...
         def config_names(self, connector: str, agent_id: str | None = None) -> list[str]: ...
         def agents_warmed(self) -> bool: ...
+        def default_config_homes(self, connector: str) -> list[tuple[str, str]]: ...
         def resolve_agent_id(self, name_or_id: str) -> str | None: ...
         def agent_name(self, agent_id: str) -> str | None: ...
 
@@ -797,6 +798,34 @@ class ConnectorArgsMixin:
                 ))
         if not a.get("config"):
             cid = self.resolve_config_id(connector, None, agent_id)
+            if not cid and not agent_id and not explicit_agent:
+                # The hub has no config, so "" would fail INTEGRATION-12 at run time even
+                # when an agent holds a DEFAULT config: FSR's default lookup never looks at
+                # agents (Mantis 1380787). Run on the agent whose default it is.
+                agent_homes: list[tuple[str, str]] = [
+                    (h, c) for h, c in self.default_config_homes(connector) if h]
+                names = [self.agent_name(h) or h for h, _ in agent_homes]
+                if len(agent_homes) == 1:
+                    agent_id, cid = agent_homes[0]
+                    a["agent"] = agent_id
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE, severity="warning",
+                        message=(f"{connector} has no configuration on the hub, only on agent "
+                                 f"{names[0]}; an empty config fails INTEGRATION-12 there "
+                                 f"(FortiSOAR does not use an agent's default, Mantis 1380787), "
+                                 f"so the step runs on {names[0]} with its default config"),
+                        path=f"{path}.arguments.config",
+                        suggestion=f"say so in the source: on_remote: {names[0]}",
+                    ))
+                elif len(agent_homes) > 1:
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE,
+                        message=(f"{connector} has no configuration on the hub, only on agents "
+                                 f"{', '.join(names)}; an empty config fails INTEGRATION-12 "
+                                 f"(Mantis 1380787) and the agent cannot be guessed"),
+                        path=f"{path}.arguments.config",
+                        suggestion=f"set on_remote: to one of {', '.join(names)}",
+                    ))
             a["config"] = cid if cid else ""
 
     def _resolve_step_agent(self, a: dict, path: str, errors: list) -> str:
