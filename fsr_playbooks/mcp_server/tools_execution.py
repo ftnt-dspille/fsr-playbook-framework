@@ -2478,13 +2478,18 @@ def push_playbook(yaml_text: str,
             _push(client, coll, Path(td))
         except _PushError as e:
             return {"ok": False, "error": str(e)}
-    return {
+    out = {
         "ok": True,
         "collection_uuid": coll["uuid"],
         "collection_name": coll["name"],
         "workflows": [{"name": w.get("name"), "uuid": w.get("uuid")}
                       for w in coll.get("workflows", [])],
     }
+    # Advisory findings the gate let through (e.g. the catalog-not-warmed notice)
+    # are reported on a successful write too, not only on a refusal.
+    if gate["warnings"]:
+        out["warnings"] = gate["warnings"]
+    return out
 
 def run_playbook_dev(playbook: str,
                      input: dict[str, Any] | None = None,
