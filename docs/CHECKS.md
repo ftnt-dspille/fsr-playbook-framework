@@ -657,8 +657,6 @@ time is catalog-db (box-warmed, because the store was filled from a box).
 | `jinja_context_vars` | -- | -- | `store/export.py::build_reference_json` | no writer found | -- |
 | `recipes` | `mcp_server/tools_recipe.py::generate_recipe`, `probes/probe_playbooks.py::_load_playbooks` | `picklists.py::<module>` | `mcp_server/tools_corpus.py::_find_step_examples_in_recipes`, `mcp_server/tools_recipe.py::find_recipe`, `cli.py::cmd_explain`, `store/export.py::build_reference_json` (+1) | pulled from the box, read by checks | -- |
 | `api_endpoints` | `probes/probe_api_endpoints.py::_upsert_endpoint`, `probes/probe_recon_ingest.py::upsert_endpoint` | -- | `store/export.py::build_reference_json` | **pulled from the box, no check reads it** | -- |
-| `api_endpoint_params` | -- | -- | -- | no writer found | -- |
-| `api_endpoint_examples` | `probes/probe_api_endpoints.py::_live_hydra` | -- | -- | **pulled from the box, no check reads it** | -- |
 | `playbooks_seen` | `probes/probe_playbooks.py::_load_playbooks` | -- | `mcp_server/tools_corpus.py::_token_fallback`, `mcp_server/tools_corpus.py::search_playbooks`, `inventory.py::summary`, `store/export_recipes.py::build_recipes_md` | **pulled from the box, no check reads it** | -- |
 | `verifications` | `mcp_server/_shared.py::_store_observed_schema`, `mcp_server/tools_execution.py::_record_verification`, `mcp_server/tools_picklists.py::_persist_precheck_verification`, `warmup.py::_drop_connector_rows` (+8) | `mcp_server/_shared.py::_verifications_for`, `mcp_server/tools_triage.py::verification_status` | `warmup.py::_drop_connector_rows`, `warmup.py::write_modules`, `probes/probe_api_endpoints.py::_live_hydra`, `probes/probe_api_endpoints.py::main` (+5) | pulled from the box, read by checks | -- |
 | `connector_configs` | `warmup.py::_migrate_connector_configs_agent`, `warmup.py::write_connector_configs` | `compiler/decompiler.py::_names_for_ids`, `compiler/linter.py::_resolve_allow_imports`, `compiler/resolver/catalog.py::CatalogLookupMixin.config_agent_ids`, `compiler/resolver/catalog.py::CatalogLookupMixin.config_by_id` (+5) | `warmup.py::write_connector_configs` | pulled from the box, read by checks | -- |
@@ -700,14 +698,14 @@ Endpoints requested from the box by the pull code (`/api/...` literals, mode: li
 | `/api/3/` | `tooling/probes/probe_api_endpoints.py::_live_hydra` line 138 |
 | `/api/3/` | `tooling/probes/probe_api_endpoints.py::_live_hydra` line 147 |
 | `/api/3/` | `tooling/probes/probe_api_endpoints.py::_live_hydra` line 196 |
-| `/api/gateway/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 231 |
-| `/api/integration/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 233 |
-| `/api/wf/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 235 |
-| `/api/rule/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 237 |
-| `/api/auth/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 239 |
-| `/api/saml/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 241 |
-| `/api/postman/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 243 |
-| `/api/3/` | `tooling/probes/probe_api_endpoints.py::main` line 312 |
+| `/api/gateway/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 226 |
+| `/api/integration/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 228 |
+| `/api/wf/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 230 |
+| `/api/rule/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 232 |
+| `/api/auth/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 234 |
+| `/api/saml/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 236 |
+| `/api/postman/` | `tooling/probes/probe_api_endpoints.py::_service_for` line 238 |
+| `/api/3/` | `tooling/probes/probe_api_endpoints.py::main` line 307 |
 | `/api/3/workflow_collections` | `tooling/probes/probe_cleanup.py::_list_matching` line 47 |
 | `/api/3/workflow_collections` | `tooling/probes/probe_cleanup.py::main` line 72 |
 | `/api/3/workflow_collections/` | `tooling/probes/probe_cleanup.py::main` line 87 |
