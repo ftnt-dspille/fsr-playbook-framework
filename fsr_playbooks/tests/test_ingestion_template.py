@@ -9,6 +9,7 @@ import yaml
 from fsr_playbooks._db import default_db_path
 from fsr_playbooks.compiler import compile_yaml
 from fsr_playbooks.compiler import rulesets as rs
+from fsr_playbooks.compiler.catalog_warmth import is_unwarmed_notice
 from fsr_playbooks.ingestion_template import IngestionSpec, render_ingestion_yaml
 
 
@@ -29,7 +30,7 @@ def _compile(spec):
 def test_compiles_without_diagnostics_or_ruleset_issues(module):
     res = _compile(_spec(module=module))
     assert [e for e in res.errors if e.severity == "error"] == []
-    assert not getattr(res, "warnings", [])
+    assert not [w for w in res.warnings if not is_unwarmed_notice(w)]
     doc = res.fsr_json
     assert rs.detect_rulesets(doc) == ["data-ingest"]
     assert rs.validate(doc, ["data-ingest"]) == []
@@ -113,7 +114,7 @@ _VARIANTS = {
 @pytest.mark.parametrize("name", sorted(_VARIANTS))
 def test_variants_compile_clean(name):
     res = _compile(_spec(**_VARIANTS[name]))
-    assert not getattr(res, "warnings", [])
+    assert not [w for w in res.warnings if not is_unwarmed_notice(w)]
     assert rs.validate(res.fsr_json, ["data-ingest"]) == []
 
 

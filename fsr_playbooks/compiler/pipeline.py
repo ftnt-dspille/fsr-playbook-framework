@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .arg_validator import ArgValidator
+from .catalog_warmth import unwarmed_catalog_finding
 from .connector_output_refs import rewrite_connector_output_refs
 from .corpus_validator import CorpusValidator
 from .default_null_refs import normalize_default_null_refs
@@ -138,7 +139,24 @@ def compile_yaml(
     lax_codes: set[str] | None = None,
     reference_lint_enabled: bool = True,
 ) -> CompileResult:
-    """Compile YAML to FSR JSON.
+    """Compile YAML to FSR JSON, plus one warning when the catalog is not box-warmed.
+
+    The warning (see ``catalog_warmth``) is appended once per call, on every
+    return path, so verify and the push gate carry it through as well.
+    """
+    result = _compile_yaml(text, db_path, lax_codes, reference_lint_enabled)
+    finding = unwarmed_catalog_finding(db_path)
+    if finding is not None:
+        result.errors.append(finding)
+    return result
+
+
+def _compile_yaml(
+    text: str, db_path: Path,
+    lax_codes: set[str] | None = None,
+    reference_lint_enabled: bool = True,
+) -> CompileResult:
+    """Compile body; see :func:`compile_yaml`.
 
     lax_codes: iterable of ErrorCode values (or their str) to demote from
     error → warning before blocking checks fire. Use for round-trip Path B

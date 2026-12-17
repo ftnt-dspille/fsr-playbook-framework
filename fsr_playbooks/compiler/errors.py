@@ -58,7 +58,10 @@ class ErrorCode(str, Enum):
     # defined. Emitted as a warning by the typed walker's AST-based check.
     JINJA_UNDEFINED_VARIABLE = "jinja_undefined_variable"
     INSTANCE_MISMATCH = "instance_mismatch"  # catalog warmed from a different SOAR
-    STALE_CATALOG = "stale_catalog"          # catalog is behind the live SOAR
+    # The reference catalog cannot answer for the live box: it was never warmed
+    # from one (checks that need box data were skipped) or it is behind the SOAR.
+    # Emitted once per compile as a warning (compiler/catalog_warmth.py).
+    STALE_CATALOG = "stale_catalog"
     # Connector-config existence (verify-path, live-probe only). Demotable via
     # ``lax_codes={"connector_config_missing"}`` / ``skip=["connector_config_missing"]``
     # (or the ``"connector"`` group) so a playbook authored for a different box
