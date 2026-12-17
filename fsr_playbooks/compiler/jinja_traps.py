@@ -136,7 +136,7 @@ def _check_methods(ast: nodes.Node, s: Step, path: str) -> list[CompileError]:
         if base == "vars":
             continue
         out.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_jinja",
             message=(f"Jinja reference {ref} in step {s.id!r}: '.{name}' resolves to the "
                      f"dict METHOD, not a key named "
                      f"{name!r} (Jinja tries attributes before items) -- it renders as "
@@ -171,7 +171,7 @@ def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileErro
         if not _default_without_boolean(inner):
             continue
         out.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_jinja",
             message=(f"step {s.id!r}: `| default(...) | {f.name}` -- default() only replaces "
                      f"an UNDEFINED value; a field that is present but null stays None and "
                      f"`{f.name}` fails at run time (live: \"object of type 'NoneType' has no "
@@ -217,7 +217,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 sev = _date_severity(s, f"arguments.fields.{fname}", conn)
                 if sev:
                     errs.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
                         message=(f"step {s.id!r} writes an ISO date string to field {fname!r} -- "
                                  f"FortiSOAR date fields take epoch SECONDS and refuse ISO with a "
                                  f"misleading \"boolean ... datetime\" error"),
@@ -241,7 +241,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 if (kinds or {}).get(m.group(1)) not in ("find_record", "connector"):
                     continue
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"code_snippet {s.id!r} inlines the whole output of step "
                              f"{m.group(1)!r} into its Python -- the engine pastes the full "
                              f"result with no size cap, and the sandbox token-scans the pasted "
@@ -258,7 +258,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
             sev = _date_severity(s, sub, conn) if (iso or _EPOCH_MS_RE.search(text)) else None
             if sev and iso:
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"step {s.id!r} writes an ISO date string to a record field -- "
                              f"FortiSOAR date fields take epoch SECONDS and refuse ISO with a "
                              f"misleading \"boolean ... datetime\" error"),
@@ -268,7 +268,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 ))
             if sev and _EPOCH_MS_RE.search(text):
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"step {s.id!r} writes epoch MILLISECONDS to a record field -- "
                              f"FortiSOAR accepts it and stores a garbage date; date fields are "
                              f"epoch seconds"),
@@ -364,7 +364,7 @@ def _for_each_findings(s: Step, spath: str, lits: dict[str, list[Any]]) -> list[
         return []  # every writer must be a provably non-list literal
     shown = values[0]
     return [CompileError(
-        code=ErrorCode.BAD_VALUE,
+        code=ErrorCode.BAD_VALUE, check="value_jinja",
         message=(f"step {s.id!r} for_each reads vars.{m.group(1)}, which is set to the literal "
                  f"{shown!r} -- not a list. FortiSOAR fails the step at run time with \"CS-WF-3: "
                  f"Invalid format of value for for_each loop\" (live on 8.0.1 for a string, null "
@@ -409,7 +409,7 @@ def _numeric_filter_findings(s: Step, spath: str,
                 continue
             if _text_operand(f.node, lits):
                 out.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"step {s.id!r} applies `| {f.name}` to text that is not a number -- "
                              f"Jinja returns 0 silently, so the field stores 0 and the run "
                              f"finishes green (live on 8.0.1: n=[0] for 'abc')"),
@@ -460,7 +460,7 @@ def _result_key_findings(s: Step, spath: str, ops: dict[str, tuple[str, str]],
                 near = _near_key(seg, list(keys))
                 if near:
                     out.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
                         message=(f"step {s.id!r} reads {whole} -- {seg!r} is not a key measured "
                                  f"on {target[0]}:{target[1]} (keys here: {sorted(keys)}); did you "
                                  f"mean {near!r}? A missing key renders empty at run time"),

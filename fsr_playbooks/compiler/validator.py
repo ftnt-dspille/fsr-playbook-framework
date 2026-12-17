@@ -312,7 +312,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                                f"{s.id!r}: no step with jinja-key {key!r} in "
                                f"this playbook")
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
                         message=msg,
                         path=f"{spath}.arguments.{sub}",
                         near=suggestion,
@@ -330,7 +330,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                         # already collisions-checks. Just unknown ones.
                         suggestion = _closest_step(key, by_jinja_key.keys())
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_jinja",
                             message=(f"Jinja reference vars.steps.{key}{rest} "
                                      f"in step {s.id!r}: no step with "
                                      f"jinja-key {key!r} in this playbook"),
@@ -356,7 +356,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                                 # references, and sends the author debugging
                                 # the wrong end of the edge).
                                 errors.append(CompileError(
-                                    code=ErrorCode.BAD_VALUE,
+                                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                                     message=(
                                         f"step {s.id!r} ({s.name or s.type}) is "
                                         f"unreachable -- no step's next/branches "
@@ -376,7 +376,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                                 if v in preds.get(s.id, set())
                             )[:5]
                             errors.append(CompileError(
-                                code=ErrorCode.BAD_VALUE,
+                                code=ErrorCode.BAD_VALUE, check="value_jinja",
                                 message=(
                                     f"Jinja reference vars.steps.{key}{rest} "
                                     f"in step {s.id!r}: step {key!r} cannot "
@@ -401,7 +401,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                         if km:
                             attr = km.group(1) or km.group(3)
                             errors.append(CompileError(
-                                code=ErrorCode.BAD_VALUE,
+                                code=ErrorCode.BAD_VALUE, check="value_jinja",
                                 message=(
                                     f"Jinja reference vars.steps.{key}{rest} in "
                                     f"step {s.id!r}: {key!r} is a find_record "
@@ -419,7 +419,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                     # empty and the consuming step fails with an opaque 400.
                     if target.type == "create_record" and re.match(r"\s*(\.data\b|\[\s*['\"]data['\"]\s*\])", rest):
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_jinja",
                             message=(
                                 f"Jinja reference vars.steps.{key}{rest} in step "
                                 f"{s.id!r}: {key!r} is a create_record step, whose "
@@ -464,7 +464,7 @@ def _check_jinja_paths(pb: Playbook, pi: int,
                     certain = (target.type == "connector"
                                and not (isinstance(mock, dict) and first_attr in mock))
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
                         message=(f"Jinja reference vars.steps.{key}.{first_attr} "
                                  f"in step {s.id!r}: {first_attr!r} is not in "
                                  f"step {target.id!r}'s output keys "
@@ -572,7 +572,7 @@ def _check_undefined_vars(pb: Playbook, pi: int,
                               "the run fails at the decision" if in_decision
                               else "will evaluate empty at runtime")
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
                         message=(f"Jinja reference vars.{name} in step "
                                  f"{s.id!r}: {name!r} is never defined by a "
                                  f"SetVariable, step_variables, or playbook "
@@ -610,7 +610,7 @@ def _check_reserved_names(pb: Playbook, pi: int,
     for j, p in enumerate(pb.parameters):
         if p in {"records"}:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_ref",
                 message=(f"playbook parameter {p!r} shadows "
                          f"vars.input.records (the trigger record list)"),
                 path=f"{path}.parameters[{j}]",
@@ -625,7 +625,7 @@ def _check_reserved_names(pb: Playbook, pi: int,
         jinja_key = sname.replace(" ", "_")
         if jinja_key and not (jinja_key[0].isalpha() or jinja_key[0] == "_"):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_ref",
                 message=(f"step name {sname!r} starts with {jinja_key[0]!r}; "
                          f"Jinja attribute access `vars.steps.{jinja_key}` "
                          f"requires identifier-style names (letter or _)"),
@@ -651,7 +651,7 @@ def _check_reserved_names(pb: Playbook, pi: int,
                         # variable named "variables" and every name under it stayed unset (live:
                         # vars.win_start rendered blank, the connector failed with blank Start/End).
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_ref",
                             message=("set_variable takes `vars:` (vars: {name: value}); `variables:` "
                                      "would set one variable called 'variables' and leave these names unset"),
                             path=f"{spath}.arguments.variables",
@@ -758,7 +758,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
                 else:
                     cycle = [nxt, sid, nxt]
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_graph",
                     message=(f"cycle in playbook {pb.name!r}: "
                              f"{' → '.join(cycle)}; FSR will not loop, "
                              f"the run will stall or error"),
@@ -798,7 +798,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
                 n_default += 1
                 if c.get("condition"):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_graph",
                         message=(
                             f"decision {s.id!r}: default branch must not "
                             f"carry a `condition:` (defaults fire when "
@@ -851,7 +851,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
                                     "{{ vars.steps.<Step>.finalDisposition "
                                     "== 'block' }}")
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_graph",
                             message=(
                                 f"decision {s.id!r}: branch condition {cond!r} "
                                 f"is not a boolean expression and fails at run "
@@ -864,7 +864,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
                 option_labels.append(c["option"])
         if n_default > 1:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_graph",
                 message=(f"decision {s.id!r}: {n_default} branches marked "
                          f"`default: true`; FSR only fires the first one"),
                 path=f"{path}.steps[{si}].arguments.conditions",
@@ -876,7 +876,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
             # (8 live Decisions use the bare `next:` idiom); only warn
             # when neither is present.
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_graph",
                 message=(f"decision {s.id!r}: no default/else branch and "
                          f"no fall-through `next:`; if every condition "
                          f"evaluates false the run will stall. Either "
@@ -888,7 +888,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
         for label in option_labels:
             if label not in s.branches and not s.next:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_graph",
                     message=(f"decision {s.id!r}: option {label!r} has no "
                              f"branch target (add `branches: {{{label}: "
                              f"<step_id>}}` or a default `next:`)"),
@@ -899,7 +899,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
         for label in s.branches:
             if option_labels and label not in option_labels:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_graph",
                     message=(f"decision {s.id!r}: branch label {label!r} is "
                              f"not in conditions[].option (typo? unused?)"),
                     path=f"{path}.steps[{si}].branches.{label}",
@@ -942,7 +942,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
             has_target = bool(o.get("step_iri")) or opt_label in s.branches or bool(s.next)
             if not has_target and len(opts) > 1:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_graph",
                     message=(f"manual_input {s.id!r}: option {opt_label!r} "
                              f"has no target -- multi-button prompts where "
                              f"≥2 options end the run usually indicate "
@@ -954,7 +954,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
                 ))
         if n_primary > 1:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_graph",
                 message=(f"manual_input {s.id!r}: {n_primary} options "
                          f"marked `primary: true`; only one button can "
                          f"be the styled default"),
@@ -965,7 +965,7 @@ def _check_graph(pb: Playbook, pi: int, errors: list[CompileError]) -> None:
         for label in s.branches:
             if labels and label not in labels:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_graph",
                     message=(f"manual_input {s.id!r}: branch label "
                              f"{label!r} doesn't match any option "
                              f"(typo? unused?)"),
@@ -992,7 +992,7 @@ def _check_step_footguns(pb: Playbook, pi: int,
         #    field names but left it empty.
         if s.select_fields is not None and len(s.select_fields) == 0:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_graph",
                 message=(
                     f"step {s.id!r}: `select_fields` is empty -- FSR will "
                     f"return ALL fields (same as omitting it). Either list "
@@ -1076,7 +1076,7 @@ def validate(collection: Collection) -> list[CompileError]:
     for pi, pb in enumerate(collection.playbooks):
         if pb.name in seen_names:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_graph",
                 message=f"duplicate playbook name {pb.name!r} (FSR enforces unique workflow names per collection)",
                 path=f"playbooks[{pi}].name",
             ))
@@ -1103,7 +1103,7 @@ def validate(collection: Collection) -> list[CompileError]:
             sp = f"{path}.steps[{si}].name"
             if sname in step_seen_names:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_graph",
                     message=(f"duplicate step name {sname!r} in playbook "
                              f"{pb.name!r} (already used by step #"
                              f"{step_seen_names[sname]}); names must be "
@@ -1118,7 +1118,7 @@ def validate(collection: Collection) -> list[CompileError]:
                 # Skip if it's already flagged as a literal duplicate above.
                 if sname not in step_seen_names or step_seen_names[sname] != step_seen_keys[jinja_key]:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_graph",
                         message=(f"step name {sname!r} normalises to Jinja key "
                                  f"{jinja_key!r}, which collides with step #"
                                  f"{step_seen_keys[jinja_key]}'s name; rename one"),
@@ -1144,7 +1144,7 @@ def validate(collection: Collection) -> list[CompileError]:
             ))
         elif len(starts) > 1:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_graph",
                 message=f"playbook {pb.name!r} has {len(starts)} 'start' steps; exactly one is required",
                 path=path,
             ))
@@ -1250,7 +1250,7 @@ def _check_child_playbook_returns(
                     )
                     if unique:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_graph",
                             message=(
                                 f"child playbook {child_name!r} has branch "
                                 f"terminal {(t.name or t.id)!r} that produces "
@@ -1291,7 +1291,7 @@ def _check_child_playbook_returns(
                         continue
                     if k not in child_params:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_graph",
                             message=(
                                 f"parent passes child_arg {k!r} to child "
                                 f"{child_name!r} but the child doesn't declare "
@@ -1315,7 +1315,7 @@ def _check_child_playbook_returns(
                 missing = child_params - passed
                 if missing:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_graph",
                         message=(
                             f"child {child_name!r} declares parameter(s) "
                             f"{sorted(missing)} but parent doesn't pass them "
