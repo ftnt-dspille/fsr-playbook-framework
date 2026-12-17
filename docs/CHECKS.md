@@ -60,14 +60,14 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 6. Argument and corpus validation | 6 | 3 | 3 | 0 | 0 | 0 |
 | 7. Connector output rewrite | 3 | 0 | 3 | 0 | 0 | 0 |
 | 8. Validate | 41 | 27 | 9 | 2 | 3 | 0 |
-| 9. Reference lint | 18 | 11 | 5 | 2 | 0 | 2 |
+| 9. Reference lint | 18 | 11 | 5 | 2 | 0 | 0 |
 | 10. Readiness attach | 0 | 0 | 0 | 0 | 0 | 0 |
-| 11. Verify (MCP gate) | 17 | 11 | 5 | 1 | 0 | 2 |
+| 11. Verify (MCP gate) | 17 | 11 | 5 | 1 | 0 | 0 |
 | 12. Verify live probe | 0 | 0 | 0 | 0 | 0 | 0 |
 | 13. Publish gate | 4 | 4 | 0 | 0 | 0 | 0 |
 | 14. MCP compile tools | 0 | 0 | 0 | 0 | 0 | 0 |
 | 15. Off the compile path | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Total** | **397** | | | | | **4** |
+| **Total** | **397** | | | | | **0** |
 
 ## 0. Entry
 
@@ -510,9 +510,9 @@ Typed walk of vars.steps references (reference_lint, typed_walker).
 | `compiler/typed_walker.py::_check_toplevel_vars` | 1348 | `var_defined_other_branch` [Diagnostic] | -- | warning | vars | catalog-db | vars.… read in step … but is only defined on a different branch (not on …) -- it will be empty here | A variable read in a branch that only another branch sets. | code-only | main |
 | `compiler/typed_walker.py::_check_connector_param_types` | 1431 | `type_mismatch` [Diagnostic] | -- | error | type | catalog-db | param … on ….… expects … but the reference … resolves to … | A value whose type does not match the target's declared type. | message-asserted | main |
 | `compiler/typed_walker.py::_validate_jinja_filter_chains` | 1484 | `bad_jinja_filter_chain` [Diagnostic] | -- | error | jinja | catalog-db | Jinja filter … expects … but the preceding filter … produces a different type | A filter chain whose output type does not fit the next filter's input (jinja_typing), so the value is wrong or the render fails. | code-only | main |
-| `compiler/typed_walker.py::_check_undefined_bare_names` | 1529 | `jinja_now_undefined` [Diagnostic] | -- | error | -- | catalog-db | now() in step … is undefined on FortiSOAR (the step fails at run time) | now() is not defined on FortiSOAR. A template that calls it fails at run time. A hard error (reference lint). | **none** | main |
+| `compiler/typed_walker.py::_check_undefined_bare_names` | 1529 | `jinja_now_undefined` [Diagnostic] | -- | error | -- | catalog-db | now() in step … is undefined on FortiSOAR (the step fails at run time) | now() is not defined on FortiSOAR. A template that calls it fails at run time. A hard error (reference lint). | code-only | main |
 | `compiler/typed_walker.py::_check_undefined_bare_names` | 1538 | `jinja_undefined_variable` [Diagnostic] | -- | warning | -- | catalog-db | bare name … in step … is not defined -- not a vars.* reference, not an FSR global, and not a loop variable. It will evaluate empty at runtime | A bare Jinja name never defined in the step context renders empty or fails. | code-only | main |
-| `compiler/typed_walker.py::walk_playbook` | 1576 | `branch_target_missing` [Diagnostic] | -- | error | graph | catalog-db | playbook … not found in collection | A branch names a target step that does not exist. | **none** | main |
+| `compiler/typed_walker.py::walk_playbook` | 1576 | `branch_target_missing` [Diagnostic] | -- | error | graph | catalog-db | playbook … not found in collection | A branch names a target step that does not exist. | code-only | main |
 
 ## 10. Readiness attach
 
@@ -536,12 +536,12 @@ verify_playbook: per-step schema checks, op and record checks, structure fixes.
 | `compiler/record_op_checks.py::check_connector_config` | 352 | `connector_config_no_default` [issue-dict] | -- | warning | connector | catalog-db, box-warmed catalog | connector … has configuration(s) but none is marked default; an empty config may fail to bind | Configurations exist but none is the default, so an unpinned step may bind to nothing. | code-only | main |
 | `mcp_server/tools_analysis.py::precheck_connector_installed` | 1430 | `no_live_fsr` [kw-code] | -- | error | -- | catalog-db, live call | -- | No box is configured, so a check that needs the live appliance could not run. The result is partial, not a pass. | code-only | main |
 | `mcp_server/tools_verify.py::_per_step_schema_checks` | 467 | `required_op_param_missing` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | connector … not found in store | A connector operation's required parameter is not set, so the call fails. | message-asserted | main |
-| `mcp_server/tools_verify.py::_per_step_schema_checks` | 488 | `op_param_unknown` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | operation … not found on connector …, and no close matches exist -- connector may be installed but not yet probed, or the op name is wrong | A connector parameter the operation does not declare. | **none** | main |
+| `mcp_server/tools_verify.py::_per_step_schema_checks` | 488 | `op_param_unknown` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | operation … not found on connector …, and no close matches exist -- connector may be installed but not yet probed, or the op name is wrong | A connector parameter the operation does not declare. | code-only | main |
 | `mcp_server/tools_verify.py::_per_step_schema_checks` | 553 | `required_op_param_missing` [issue-dict] | -- | error | op | catalog-db, box-warmed catalog, live call | manual_input type=InputBased requires at least one `inputs[]` entry | A connector operation's required parameter is not set, so the call fails. | code-only | main |
 | `mcp_server/tools_verify.py::_per_step_schema_checks` | 564 | `branch_target_missing` [issue-dict] | -- | error | graph | catalog-db, box-warmed catalog, live call | decision branch … targets step … which does not exist | A branch names a target step that does not exist. | message-asserted | main |
 | `mcp_server/tools_verify.py::_per_step_schema_checks` | 580 | `workflow_reference_unresolvable` [issue-dict] | -- | warning | graph | catalog-db, box-warmed catalog, live call | workflow_reference target … not in this collection | A workflow_reference target names no playbook, so the child call has nothing to run. | code-only | main |
 | `mcp_server/tools_verify.py::verify_playbook` | 845 | `effect_value_unlinked` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | step … writes to … using only literal values -- no field carries a result from an earlier enrichment or decision. Confirm the outcome you computed is actually written. | A record write built only from literals, so no link to the trigger or a prior step. | code-only | main |
-| `mcp_server/tools_verify.py::verify_playbook` | 869 | `no_effect_step` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect st… | A playbook with no step that changes state, which is usually a missing action. | **none** | main |
+| `mcp_server/tools_verify.py::verify_playbook` | 869 | `no_effect_step` [issue-dict] | -- | warning | effect | catalog-db, box-warmed catalog, live call | this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect st… | A playbook with no step that changes state, which is usually a missing action. | code-only | main |
 | `mcp_server/tools_verify.py::_elision_fixes` | 1088 | `elided_document` [issue-dict] | `structure` | error | -- | catalog-db | the YAML contains …, so it is not the whole playbook. Send the complete document, or use edit_playbook(operations=[...]) to change the open playbook without re-typing it. | A YAML elision marker left in the playbook text, which is not valid content. | code-only | main |
 
 ## 12. Verify live probe
@@ -916,9 +916,9 @@ are MCP tools of the FortiSOAR server, not of this repository, so they are not l
 | `compiler/prewrite.py` | 17 | 3 | catalog-db, offline | 8 | Publish gate: refuses a write that silently drops fields from the live playbook unless the caller acknowledges each drop. |
 | `compiler/effect_inventory.py` | 6 | 0 | catalog-db, offline | 1 | Effect inventory: a record write built only from literals, and a playbook with no effect step (nudges). |
 | `compiler/skill_verify.py` | 4 | 0 | catalog-db, offline | 5 | Skill wiring verification: renders each wired ref and checks it resolves before push. |
-| `mcp_server/tools_verify.py` | 33 | 8 | box-warmed catalog, catalog-db, live call, offline | 12 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
+| `mcp_server/tools_verify.py` | 33 | 8 | box-warmed catalog, catalog-db, live call, offline | 13 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
 | `mcp_server/tools_execution.py` | 59 | 1 | box-warmed catalog, catalog-db, live call, offline | 20 | Publish and live checks: live op validation, connector healthcheck, prewrite gate. Operation failures are not listed as checks. |
-| `compiler/parser.py` | 12 | 63 | box-warmed catalog, catalog-db, offline | 27 | YAML autofixes (mechanical foot-gun repairs, each reported as a warning), applied before the parse. |
+| `compiler/parser.py` | 12 | 63 | box-warmed catalog, catalog-db, offline | 28 | YAML autofixes (mechanical foot-gun repairs, each reported as a warning), applied before the parse. |
 
 ## Scope
 
