@@ -30,7 +30,7 @@ A compile (`compile_yaml`) runs the stages in order and stops at the first block
 group. Warnings from earlier stages are kept. `verify_playbook` runs the compile, then the typed
 walk, then the per-step schema checks, then the optional live probe, and returns one punch list.
 
-- **0. Entry** (8 sites): compile_yaml entry: the install self-check that refuses a half-overwritten install (pipeline.py).
+- **0. Entry** (9 sites): compile_yaml entry: the install self-check that refuses a half-overwritten install (pipeline.py).
 - **1. Autofix** (2 sites): Mechanical YAML foot-gun fixes before parsing (pipeline.compile_yaml).
 - **2. Parse** (99 sites): YAML to IR (parser.parse_yaml); readiness block parsing.
 - **3. Normalize** (1 sites): Step bracket refs coerced to dotted form (step_bracket_refs).
@@ -51,7 +51,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 
 | Stage | Sites | Error | Warning | Error or warning | Dynamic | Not tested (`none`) |
 |---|---|---|---|---|---|---|
-| 0. Entry | 8 | 2 | 6 | 0 | 0 | 0 |
+| 0. Entry | 9 | 2 | 7 | 0 | 0 | 0 |
 | 1. Autofix | 2 | 0 | 2 | 0 | 0 | 0 |
 | 2. Parse | 99 | 88 | 11 | 0 | 0 | 0 |
 | 3. Normalize | 1 | 0 | 1 | 0 | 0 | 0 |
@@ -67,7 +67,7 @@ walk, then the per-step schema checks, then the optional live probe, and returns
 | 13. Publish gate | 4 | 4 | 0 | 0 | 0 | 0 |
 | 14. MCP compile tools | 0 | 0 | 0 | 0 | 0 | 0 |
 | 15. Off the compile path | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Total** | **407** | | | | | **0** |
+| **Total** | **408** | | | | | **0** |
 
 ## 0. Entry
 
@@ -75,11 +75,12 @@ compile_yaml entry: the install self-check that refuses a half-overwritten insta
 
 | Site | Line | Code | Check | Severity | Group | Needs | Inspects | Prevents | Tests | Landed |
 |---|---|---|---|---|---|---|---|---|---|---|
+| `compiler/catalog_warmth.py::unwarmed_catalog_finding` | 74 | `stale_catalog` (STALE_CATALOG) | `catalog_not_warmed` | warning | -- | catalog-db, box-warmed catalog | reference catalog is not warmed from a box: … checks that need the box's own data were skipped or reduced to shipped data: … | The catalog is behind the live box, so it may reject or misnames current objects. | code-only | main |
 | `compiler/default_null_refs.py::_rewrite_block._sub` | 44 | `bad_value` (BAD_VALUE) | -- | warning | value | offline | rewrote `…` -> `…` before `\| …`: default() alone replaces only an undefined value, so a field that is present but null stays None and `…` fails at run time (live: "objec… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/dict_method_refs.py::_rewrite_block._sub` | 52 | `bad_value` (BAD_VALUE) | -- | warning | value | offline | rewrote `…` -> `…`: '.…' with no call resolves to the dict METHOD (Jinja tries attributes before keys), so it renders '<built-in method …>' or fails when iterated; the c… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/find_picklist_labels.py::_rewrite_leaf` | 75 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | find_record filter on picklist field … compares the label …; FortiSOAR stores the item's IRI, so this filter matches nothing. The catalog is not from a box, so the IRI w… | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/find_picklist_labels.py::_rewrite_leaf` | 86 | `bad_value` (BAD_VALUE) | -- | warning | value | catalog-db | rewrote the find_record filter on picklist field … from the label … to the item's IRI …: a picklist field holds the IRI, so the label matched nothing at run time | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
-| `compiler/pipeline.py::compile_yaml` | 154 | `internal` (INTERNAL) | -- | error | structure | catalog-db | <self_check_problem> | The compiler install is broken or a check raised. The verdict cannot be trusted. | code-only | main |
+| `compiler/pipeline.py::_compile_yaml` | 172 | `internal` (INTERNAL) | -- | error | structure | catalog-db, box-warmed catalog | <self_check_problem> | The compiler install is broken or a check raised. The verdict cannot be trusted. | code-only | main |
 | `compiler/var_key_names.py::_rewrite_block._sub` | 57 | `bad_value` (BAD_VALUE) | -- | warning | value | offline | rewrote `…` -> `…`: the variable is stored as … but Jinja reads a dash or dot as an operator or an attribute, so this reference misses the value | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/var_key_names.py::_plan` | 125 | `bad_value` (BAD_VALUE) | -- | error | value | offline | set_variable key … has a dash or dot and cannot be renamed safely: … | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
 | `compiler/var_key_names.py::normalize_var_key_names` | 159 | `bad_value` (BAD_VALUE) | -- | warning | value | offline | renamed set_variable key … -> …: FortiSOAR stores the dashed or dotted name, but Jinja cannot address it, so readers of the value got an error or an empty string | A literal value the target step or box will reject (see the check sub-tag). | code-only | main |
@@ -603,7 +604,7 @@ Compiler modules not reached from compile or verify (see the Importers column).
 | `NO_TRIGGER` | `no_trigger` | 2 | structure |
 | `PARSE_ERROR` | `parse_error` | 6 | structure |
 | `PROBE_UNVERIFIED_READ` | `probe_unverified_read` | 2 | -- |
-| `STALE_CATALOG` | `stale_catalog` | 0 | -- |
+| `STALE_CATALOG` | `stale_catalog` | 1 | -- |
 | `UNKNOWN_CONNECTOR` | `unknown_connector` | 1 | connector |
 | `UNKNOWN_CONNECTOR_CONFIG` | `unknown_connector_config` | 1 | connector |
 | `UNKNOWN_JINJA_FILTER` | `unknown_jinja_filter` | 2 | jinja |
@@ -929,8 +930,8 @@ are MCP tools of the FortiSOAR server, not of this repository, so they are not l
 | `compiler/prewrite.py` | 17 | 3 | catalog-db, offline | 8 | Publish gate: refuses a write that silently drops fields from the live playbook unless the caller acknowledges each drop. |
 | `compiler/effect_inventory.py` | 6 | 0 | catalog-db, offline | 1 | Effect inventory: a record write built only from literals, and a playbook with no effect step (nudges). |
 | `compiler/skill_verify.py` | 4 | 0 | catalog-db, offline | 5 | Skill wiring verification: renders each wired ref and checks it resolves before push. |
-| `mcp_server/tools_verify.py` | 35 | 8 | box-warmed catalog, catalog-db, live call, offline | 15 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
-| `mcp_server/tools_execution.py` | 59 | 1 | box-warmed catalog, catalog-db, live call, offline | 22 | Publish and live checks: live op validation, connector healthcheck, prewrite gate. Operation failures are not listed as checks. |
+| `mcp_server/tools_verify.py` | 35 | 8 | box-warmed catalog, catalog-db, live call, offline | 16 | Verify layer: runs the compile, the typed walk, the per-step schema checks and the optional live probe, and returns one punch list. |
+| `mcp_server/tools_execution.py` | 59 | 1 | box-warmed catalog, catalog-db, live call, offline | 23 | Publish and live checks: live op validation, connector healthcheck, prewrite gate. Operation failures are not listed as checks. |
 | `compiler/parser.py` | 12 | 63 | box-warmed catalog, catalog-db, offline | 32 | YAML autofixes (mechanical foot-gun repairs, each reported as a warning), applied before the parse. |
 
 ## Scope
@@ -938,7 +939,7 @@ are MCP tools of the FortiSOAR server, not of this repository, so they are not l
 Forwarders: 4 emission calls pass on a code they receive from a caller, so their
 codes are the callers' sites above and are not listed twice. Forwarding sites:
 
-- `compiler/errors.py::CompileError.to_dict` line 90 (issue-dict)
+- `compiler/errors.py::CompileError.to_dict` line 93 (issue-dict)
 - `compiler/typed_walker.py::Diagnostic.to_dict` line 55 (issue-dict)
 - `mcp_server/_shared.py::_serialize_compiler_error` line 203 (issue-dict)
 - `mcp_server/tools_verify.py::verify_playbook` line 786 (issue-dict)
