@@ -97,6 +97,21 @@ for _fn in _READ_TOOLS:
 # defined here rather than in the connector's agent brain -- the agent doesn't
 # need them, but widget work constantly does. Read-only; .env-cred client.
 
+def _live_widget_rows(name: str | None = None) -> Any:
+    """Widget records through pyfsr: every one, or only those named ``name`` (a server-side
+    filter, exact-name re-checked by the caller). Dicts; or a {"error": ...} dict."""
+    try:
+        from probes._env import get_client, get_config
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"could not import _env: {e!r}"}
+    if not get_config().is_live():
+        return {"error": "FSR not configured (FSR_BASE_URL / auth missing in .env)"}
+    try:
+        return [w.to_dict() for w in get_client().widgets.list(name=name)]
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"widgets.list failed: {e!r}"}
+
+
 def _live_get(path: str) -> Any:
     """GET a hydra path via the .env pyfsr client. Returns parsed JSON, or a
     {"error": ...} dict when the box isn't configured / the call fails."""
@@ -218,14 +233,19 @@ def get_widget(uuid_or_name: str) -> dict:
         data = _live_get(f"/api/3/widgets/{key}")
         if isinstance(data, dict) and not data.get("error"):
             return data
-    # fall back to name match
-    data = _live_get("/api/3/widgets?$limit=2147483647")
-    if isinstance(data, dict) and data.get("error"):
-        return data
-    members = (data or {}).get("hydra:member") or []
-    hit = next((w for w in members
-                if str(w.get("name", "")).lower() == key.lower()
-                or str(w.get("uuid", "")) == key), None)
+    # Exact name first, filtered on the server: the whole widget list is ~1s on a
+    # busy box. Only a miss falls back to the full list for the case-insensitive match.
+    rows = _live_widget_rows(key)
+    if isinstance(rows, dict):
+        return rows
+    hit = next((w for w in rows if w.get("name") == key), None)
+    if hit is None:
+        rows = _live_widget_rows(None)
+        if isinstance(rows, dict):
+            return rows
+        hit = next((w for w in rows
+                    if str(w.get("name", "")).lower() == key.lower()
+                    or str(w.get("uuid", "")) == key), None)
     if hit is None:
         return {"error": f"widget {uuid_or_name!r} not found"}
     return hit
