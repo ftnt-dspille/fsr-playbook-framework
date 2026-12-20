@@ -19,19 +19,37 @@ Each rule here is AST-based (jinja2's own parser), reads every Jinja string in a
   or epoch milliseconds written to a create/update_record field. FortiSOAR date fields
   store epoch SECONDS: ISO is refused with a misleading "boolean ... datetime" error and
   milliseconds are accepted and stored as a garbage date.
+* ``for_each_not_list``: a ``for_each`` whose ``item`` is a ``vars.NAME`` that every writer
+  sets to a literal that is not a JSON list (a string such as ``alpha,beta``, null, an int).
+  Live on 8.0.1: "CS-WF-3: Invalid format of value for for_each loop" (probes H01-H03).
+* ``numeric_filter_on_text``: ``int`` / ``float`` on a literal, or on a ``vars.NAME`` whose
+  every writer is a non-numeric string. Jinja returns 0 silently (live: n=[0], probe H07).
+* ``result_key_typo``: ``vars.steps.<connector step>.data.<path>`` where a key on the path is
+  missing from the measured output of that operation (the grounded store next to the DB) but
+  a key close to it is present. A warning: the measured keys are one run's sample, and an
+  operation's keys can depend on its input (live: ``data.root.itme``, probe 17r).
+* ``probe_unverified_read`` (live probe on, #225): a read of a live-probed connector step that
+  the probe sample cannot settle -- the probe failed, or the read continues past a null, an empty
+  list or an empty object. A key a populated probed object lacks is an error from the typed
+  walker, with a did-you-mean (``missing_field_on_step_output``).
 """
 from __future__ import annotations
 
+import difflib
+import json
 import re
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, nodes
 from jinja2.exceptions import TemplateSyntaxError
 
 from .. import module_schema
+from .connector_output_refs import _connector_steps
 from .errors import CompileError, ErrorCode
+from .grounded_shapes import GroundedShapeStore
 from .ir import Collection, Step
 
 # Attribute names that resolve to a bound METHOD on a dict / list before Jinja falls
@@ -41,11 +59,6 @@ _DICT_METHODS = frozenset({"items", "keys", "values", "get", "update", "pop", "p
 # List methods (count, index, ...) are left out: step data is almost always a dict, where
 # `.count` is a plain key (148 of 151 corpus hits were `data.count` on a dict).
 _LIST_METHODS: frozenset[str] = frozenset()
-# The ones that are nearly always a bug (they are iterated or printed, never a field name
-# anybody means as a method): error. The rest can be real field names on a record, where
-# the record is a dict and the method still wins -- also wrong, but less certain the
-# author meant the dict: warning.
-_CERTAIN = frozenset({"items", "keys", "values"})
 
 # Filters that fail on None (so `default('')` in front of them must also catch None).
 # Filters that raise on None (len/iteration). int/float turn None into 0 and the string
@@ -122,19 +135,19 @@ def _check_methods(ast: nodes.Node, s: Step, path: str) -> list[CompileError]:
         # `items` is a reserved key the for_each loop reads), not a dict lookup.
         if base == "vars":
             continue
-        certain = name in _CERTAIN
         out.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_jinja",
             message=(f"Jinja reference {ref} in step {s.id!r}: '.{name}' resolves to the "
                      f"dict METHOD, not a key named "
                      f"{name!r} (Jinja tries attributes before items) -- it renders as "
                      f"'<built-in method {name}>' and a loop over it fails with "
                      f"\"'builtin_function_or_method' object is not iterable\""),
             path=path,
-            suggestion=(f"for the key, subscript it: {base}['{name}']"
-                        + (f"; to iterate the dict, call it: {base}.{name}()"
-                           if name in _CERTAIN else "")),
-            severity="error" if certain else "warning",
+            suggestion=(f"compile rewrites it to {base}['{name}'] (the key); fix the source the "
+                        f"same way, or call it ({base}.{name}()) if you meant the method"),
+            # Warning, not error: compile_yaml rewrites the uncalled name to the key
+            # (dict_method_refs), so the shipped playbook is correct; the source still is not.
+            severity="warning",
         ))
     return out
 
@@ -158,15 +171,16 @@ def _check_default_none(ast: nodes.Node, s: Step, path: str) -> list[CompileErro
         if not _default_without_boolean(inner):
             continue
         out.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_jinja",
             message=(f"step {s.id!r}: `| default(...) | {f.name}` -- default() only replaces "
                      f"an UNDEFINED value; a field that is present but null stays None and "
                      f"`{f.name}` fails at run time (live: \"object of type 'NoneType' has no "
                      f"len()\")"),
             path=path,
-            suggestion="pass the boolean flag so null is replaced too: | default('', true)",
-            # Advisory, not an error: the corpus has 279 working uses where the field is always
-            # present, so this stays a warning (proven-slips row 02).
+            suggestion=("compile adds the flag (default_null_refs); fix the source too so null is "
+                        "replaced: | default('', true)"),
+            # Warning: compile rewrites the one-argument form to default(x, true), so the shipped
+            # playbook is safe; the source still is not (proven-slips row 02).
             severity="warning",
         ))
     return out
@@ -203,7 +217,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 sev = _date_severity(s, f"arguments.fields.{fname}", conn)
                 if sev:
                     errs.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
                         message=(f"step {s.id!r} writes an ISO date string to field {fname!r} -- "
                                  f"FortiSOAR date fields take epoch SECONDS and refuse ISO with a "
                                  f"misleading \"boolean ... datetime\" error"),
@@ -227,7 +241,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 if (kinds or {}).get(m.group(1)) not in ("find_record", "connector"):
                     continue
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"code_snippet {s.id!r} inlines the whole output of step "
                              f"{m.group(1)!r} into its Python -- the engine pastes the full "
                              f"result with no size cap, and the sandbox token-scans the pasted "
@@ -244,7 +258,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
             sev = _date_severity(s, sub, conn) if (iso or _EPOCH_MS_RE.search(text)) else None
             if sev and iso:
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"step {s.id!r} writes an ISO date string to a record field -- "
                              f"FortiSOAR date fields take epoch SECONDS and refuse ISO with a "
                              f"misleading \"boolean ... datetime\" error"),
@@ -254,7 +268,7 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
                 ))
             if sev and _EPOCH_MS_RE.search(text):
                 errs.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
                     message=(f"step {s.id!r} writes epoch MILLISECONDS to a record field -- "
                              f"FortiSOAR accepts it and stores a garbage date; date fields are "
                              f"epoch seconds"),
@@ -265,12 +279,296 @@ def _check_step(s: Step, spath: str, kinds: dict[str, str] | None = None,
     return errs
 
 
+_VARS_ONLY_RE = re.compile(r"\A\s*\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}\s*\Z")
+# A read of a step's output: ``vars.steps.<key>`` then any dotted or bracket path
+# (``.data.root.item``, ``.data['root']["item"]``, ``.data.items[0].name``).
+_STEP_READ_RE = re.compile(
+    r"vars\.steps\.([A-Za-z_][A-Za-z0-9_]*)"
+    r"((?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|\"[^\"]*\"|\d+)\s*\])*)")
+_SEGMENT_RE = re.compile(
+    r"\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*'([^']*)'\s*\]|\[\s*\"([^\"]*)\"\s*\]|\[\s*(\d+)\s*\]")
+
+
+def _read_segments(path: str) -> list[str | int]:
+    """The keys and indexes of a read path: ``.a['b"]`` -> ``["a", "b"]``, ``[0]`` -> ``[0]``."""
+    out: list[str | int] = []
+    for m in _SEGMENT_RE.finditer(path):
+        if m.group(4) is not None:
+            out.append(int(m.group(4)))
+        else:
+            out.append(next(g for g in m.groups()[:3] if g is not None))
+    return out
+
+
+def _data_reads(text: str):
+    """(step key, whole match, path after ``.data``) for each read whose first key is ``data``."""
+    for m in _STEP_READ_RE.finditer(text):
+        segs = _read_segments(m.group(2))
+        if segs[:1] == ["data"] and len(segs) > 1:
+            yield m.group(1), m.group(0), segs[1:]
+
+
+_NUMERIC_FILTERS = frozenset({"int", "float"})
+
+
+def _literal_values(pb) -> dict[str, list[Any]]:
+    """name -> the literal value of every writer of `vars.name` in one playbook.
+
+    A name that any writer sets to a Jinja expression (or to a container holding one) is
+    left out: its type is not knowable from the text, so no rule may claim it.
+    """
+    lits: dict[str, list[Any]] = {}
+    dynamic: set[str] = set()
+    for s in pb.steps:
+        if s.type != "set_variable":
+            continue
+        for item in (s.arguments or {}).get("arg_list") or []:
+            name, val = item.get("name"), item.get("value")
+            if not isinstance(name, str):
+                continue
+            if "{{" in repr(val) or "{%" in repr(val):
+                dynamic.add(name)
+            else:
+                lits.setdefault(name, []).append(val)
+    return {k: v for k, v in lits.items() if k not in dynamic}
+
+
+def _is_json_list(v: Any) -> bool | None:
+    """True/False when the literal is or is not a list FSR can iterate; None when unknown.
+
+    FSR parses a string for_each value as JSON (the H01 failure is a JSON decode error), so a
+    JSON-list string is iterable. A dict is left unknown: no live probe covers it.
+    """
+    if isinstance(v, list):
+        return True
+    if isinstance(v, dict):
+        return None
+    if isinstance(v, str):
+        try:
+            return isinstance(json.loads(v), list)
+        except ValueError:
+            return False
+    return False  # None, int, float, bool
+
+
+def _for_each_findings(s: Step, spath: str, lits: dict[str, list[Any]]) -> list[CompileError]:
+    fe = s.for_each if isinstance(s.for_each, dict) else None
+    if not fe:
+        return []
+    m = _VARS_ONLY_RE.match(str(fe.get("item") or ""))
+    if not m or m.group(1) not in lits:
+        return []
+    values = lits[m.group(1)]
+    verdicts = [_is_json_list(v) for v in values]
+    if not values or any(v is not False for v in verdicts):
+        return []  # every writer must be a provably non-list literal
+    shown = values[0]
+    return [CompileError(
+        code=ErrorCode.BAD_VALUE, check="value_jinja",
+        message=(f"step {s.id!r} for_each reads vars.{m.group(1)}, which is set to the literal "
+                 f"{shown!r} -- not a list. FortiSOAR fails the step at run time with \"CS-WF-3: "
+                 f"Invalid format of value for for_each loop\" (live on 8.0.1 for a string, null "
+                 f"and an int)"),
+        path=f"{spath}.for_each.item",
+        suggestion=("set the variable to a list (`vars: {items: [a, b]}`), or loop over a "
+                    "step output that is a list"),
+        severity="error",
+    )]
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _text_operand(node: nodes.Node, lits: dict[str, list[Any]]) -> bool | None:
+    """True when the operand is provably non-numeric text; None when not provable."""
+    if isinstance(node, nodes.Const) and isinstance(node.value, str):
+        return not _is_number(node.value)
+    if (isinstance(node, nodes.Getattr) and isinstance(node.node, nodes.Name)
+            and node.node.name == "vars" and node.attr in lits):
+        vals = lits[node.attr]
+        if vals and all(isinstance(v, str) and not _is_number(v) for v in vals):
+            return True
+    return None
+
+
+def _numeric_filter_findings(s: Step, spath: str,
+                             lits: dict[str, list[Any]]) -> list[CompileError]:
+    out: list[CompileError] = []
+    for sub, text in _step_strings(s):
+        try:
+            ast = _ENV.parse(text)
+        except TemplateSyntaxError:
+            continue  # jinja_checks reports syntax errors
+        for f in ast.find_all(nodes.Filter):
+            if f.name not in _NUMERIC_FILTERS or f.node is None:
+                continue
+            if _text_operand(f.node, lits):
+                out.append(CompileError(
+                    code=ErrorCode.BAD_VALUE, check="value_jinja",
+                    message=(f"step {s.id!r} applies `| {f.name}` to text that is not a number -- "
+                             f"Jinja returns 0 silently, so the field stores 0 and the run "
+                             f"finishes green (live on 8.0.1: n=[0] for 'abc')"),
+                    path=f"{spath}.{sub}",
+                    suggestion=("convert only text that holds a number; a value that is "
+                                "not numeric needs its own branch, not `| int`"),
+                    severity="error",
+                ))
+    return out
+
+
+def _grounded_store(conn: sqlite3.Connection | None) -> GroundedShapeStore | None:
+    """The measured-output store next to the reference DB, when the DB is a file that has one."""
+    if conn is None:
+        return None
+    try:
+        rows = conn.execute("PRAGMA database_list").fetchall()
+    except sqlite3.Error:
+        return None
+    main = next((r[2] for r in rows if r[1] == "main"), "")
+    if not main:
+        return None
+    path = Path(main).parent / "grounded_shapes.json"
+    return GroundedShapeStore.load(path) if path.exists() else None
+
+
+def _result_key_findings(s: Step, spath: str, ops: dict[str, tuple[str, str]],
+                         store: GroundedShapeStore | None) -> list[CompileError]:
+    if store is None:
+        return []
+    out: list[CompileError] = []
+    for sub, text in _step_strings(s):
+        for key, whole, segs in _data_reads(text):
+            target = ops.get(key)
+            if not target or target[0] == "__code_snippet__":
+                continue
+            shape = store.shape_for(*target)
+            cur = (shape or {}).get("keys", {}).get("data") if isinstance(shape, dict) else None
+            for seg in segs:
+                if not isinstance(cur, dict) or cur.get("kind") != "object" or not cur.get("keys"):
+                    break
+                if not isinstance(seg, str):
+                    break
+                keys = cur["keys"]
+                if seg in keys:
+                    cur = keys[seg]
+                    continue
+                near = _near_key(seg, list(keys))
+                if near:
+                    out.append(CompileError(
+                        code=ErrorCode.BAD_VALUE, check="value_jinja",
+                        message=(f"step {s.id!r} reads {whole} -- {seg!r} is not a key measured "
+                                 f"on {target[0]}:{target[1]} (keys here: {sorted(keys)}); did you "
+                                 f"mean {near!r}? A missing key renders empty at run time"),
+                        path=f"{spath}.{sub}",
+                        suggestion=f"use `{_with_key(whole, seg, near)}`",
+                        severity="warning",
+                    ))
+                break
+    return out
+
+
+def _near_key(seg: str, keys: list[str]) -> str | None:
+    near = difflib.get_close_matches(seg, keys, n=1, cutoff=0.7)
+    return near[0] if near else None
+
+
+def _with_key(whole: str, seg: str, near: str) -> str:
+    """``whole`` with its last occurrence of ``seg`` swapped for ``near``."""
+    i = whole.rfind(seg)
+    return whole[:i] + near + whole[i + len(seg):] if i >= 0 else whole
+
+
+def _partial_point(payload: Any, segs: list[str | int]) -> tuple[str, str] | None:
+    """Walk a probed payload along a read's ``segs``. Return (what, where) at the first
+    null, empty list or empty object the read continues past, else None.
+
+    A read that ends on such a value is not a gap (it reads the value itself). A key missing
+    from a populated object is not one either: the typed walker reports that as an error."""
+    cur = payload
+    where = "data"
+    for seg in segs:
+        if cur == "null":
+            return ("null", where)
+        if isinstance(cur, list):
+            if not cur:
+                return ("an empty list", where)
+            if not isinstance(seg, int):
+                return None
+            cur = cur[0]
+            where += f"[{seg}]"
+        elif isinstance(cur, dict):
+            if "__repeated__" in cur:
+                return None
+            if not cur:
+                return ("an empty object", where)
+            if not isinstance(seg, str) or seg not in cur:
+                return None
+            cur = cur[seg]
+            where += f".{seg}"
+        else:
+            return None
+    return None
+
+
+def probed_read_findings(coll: Collection,
+                         probed: dict[tuple[str, str], dict[str, Any]]) -> list[CompileError]:
+    """Warnings for downstream reads a live probe cannot vouch for.
+
+    ``probed`` maps (playbook name, step key) to that connector step's live probe outcome:
+    ``{"ok": bool, "payload": <run_op output_shape> | None, "reason": str}``. Reads that a
+    populated probed object already answers are left to the typed walker, which errors on a
+    key missing from it. This check warns where the sample cannot settle the read: the probe
+    failed, or a read continues past a null, an empty list or an empty object.
+    """
+    out: list[CompileError] = []
+    for pi, pb in enumerate(coll.playbooks):
+        for si, s in enumerate(pb.steps):
+            spath = f"playbooks[{pi}].steps[{si}]"
+            for sub, text in _step_strings(s):
+                for key, whole, segs in _data_reads(text):
+                    outcome = probed.get((pb.name, key))
+                    if outcome is None:
+                        continue
+                    if not outcome.get("ok"):
+                        out.append(CompileError(
+                            code=ErrorCode.PROBE_UNVERIFIED_READ,
+                            message=(f"step {s.id!r} reads {whole} but the live probe of "
+                                     f"{key!r} failed ({outcome.get('reason') or 'no reason'}), "
+                                     f"so the key is not checked against a live shape"),
+                            path=f"{spath}.{sub}", severity="warning"))
+                        continue
+                    found = _partial_point(outcome.get("payload"), segs)
+                    if found is None:
+                        continue
+                    why, at = found
+                    out.append(CompileError(
+                        code=ErrorCode.PROBE_UNVERIFIED_READ,
+                        message=(f"step {s.id!r} reads {whole}, but the live probe of {key!r} "
+                                 f"returned {why} at {at}, so the keys below it are not checked"),
+                        path=f"{spath}.{sub}", severity="warning"))
+    return out
+
+
 def check_collection(coll: Collection, conn: sqlite3.Connection | None = None) -> list[CompileError]:
     """`conn` is the warmed module catalog (optional): it decides whether a date-looking
-    write targets a real date field."""
+    write targets a real date field. The grounded output store, when it sits next to that
+    DB file, feeds the result-key check."""
     errs: list[CompileError] = []
+    store = _grounded_store(conn)
+    ops_by_pb = _connector_steps(coll)
     for pi, pb in enumerate(coll.playbooks):
         kinds = {(x.name or x.id or "").strip().replace(" ", "_"): x.type for x in pb.steps}
+        lits = _literal_values(pb)
+        ops = ops_by_pb.get(pb.name, {})
         for si, s in enumerate(pb.steps):
-            errs.extend(_check_step(s, f"playbooks[{pi}].steps[{si}]", kinds, conn))
+            spath = f"playbooks[{pi}].steps[{si}]"
+            errs.extend(_check_step(s, spath, kinds, conn))
+            errs.extend(_for_each_findings(s, spath, lits))
+            errs.extend(_numeric_filter_findings(s, spath, lits))
+            errs.extend(_result_key_findings(s, spath, ops, store))
     return errs

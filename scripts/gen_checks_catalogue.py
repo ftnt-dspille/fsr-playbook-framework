@@ -145,6 +145,7 @@ CODE_NOTES: dict[str, str] = {
     "duplicate_step_id": "Two steps share an id, so routes and references resolve to the wrong one.",
     "no_trigger": "No trigger step, so the playbook never starts.",
     "bad_value": "A literal value the target step or box will reject (see the check sub-tag).",
+    "probe_unverified_read": "A read of a live-probed step that the probe sample cannot check: the probe failed, or the sample is null or empty where the read goes on. A key the populated sample lacks is an error instead.",
     "unreachable_step": "A step no route reaches, so it never runs. A dropped link in an authored playbook.",
     "jinja_syntax_error": "A Jinja template that does not parse fails when FSR renders it.",
     "unknown_jinja_filter": "A filter name FSR does not have fails at render time.",
@@ -192,7 +193,28 @@ CHECK_NOTES: dict[str, str] = {
     "picklist_drift": "A picklist value in the YAML the box no longer has (drift between YAML and box).",
     "param_type": "A literal whose type does not match the connector parameter's declared type.",
     "snippet_sandbox": "A code snippet construct the FSR sandbox restricts or rejects at run time.",
+    "value_yaml": "bad_value family: the YAML document shape (playbook uid, step id, collection modes, exported tags, footgun autofixes).",
+    "value_settings": "bad_value family: the settings: block (setting kinds, values, paths and types).",
+    "value_trigger": "bad_value family: the `when:` trigger expansion (operators, arity, leaf filters).",
+    "value_graph": "bad_value family: the route graph (routes into unreachable steps, branch targets, child playbook returns, step footguns).",
+    "value_jinja": "bad_value family: Jinja references and runtime traps (vars.steps references, undefined names, uncalled dict methods, default() before None-unsafe filters, numeric filters, for_each).",
+    "value_ref": "bad_value family: variable and key naming (reserved var keys, bracket and dotted references, connector output refs and rewrites).",
+    "value_connector": "bad_value family: connector step arguments (connector, operation, config, agent, workflow_reference and trigger_tenant_playbook arguments).",
+    "value_record": "bad_value family: record steps and fields (create/update/delete, find_record, record_action, query visibility, field values).",
+    "value_step_args": "bad_value family: other step arguments (manual_input, input variables, message blocks, start, assigned team and the typed step expanders).",
+    "value_picklist": "bad_value family: picklist labels and names written in a playbook (label to IRI, name drift).",
+    "value_lint": "bad_value family: the linter's findings (mock results, message records, step names and ids, trigger overwrites, Norway-problem values, tojson booleans).",
+    "value_catalog": "bad_value family: catalog lookups (module names, owners, priority, resolver argument and corpus checks).",
+    "value_readiness": "bad_value family: the readiness: block (check kinds, required keys, fix urls).",
+    "value_typed_args": "bad_value family: a typed step argument whose value fails its schema (the pydantic bridge and auto-correct warnings).",
 }
+
+# bad_value family tags, in the order docs/CHECKS.md lists them.
+BAD_VALUE_FAMILIES: tuple[str, ...] = (
+    "value_yaml", "value_settings", "value_trigger", "value_graph", "value_jinja",
+    "value_ref", "value_connector", "value_record", "value_step_args", "value_picklist",
+    "value_lint", "value_catalog", "value_readiness", "value_typed_args",
+)
 
 # Known dict-form codes that are not ErrorCode members (issue dicts).
 DICT_ONLY_NOTES: dict[str, str] = {}
@@ -1027,6 +1049,8 @@ def _group_of(s: Site) -> str:
             "param_type": "param_type",
             "snippet_sandbox": "snippet",
         }[s.check]
+    if s.check.startswith("value_"):
+        return s.check
     if s.check:
         return "value" if s.code == "bad_value" else ""
     for g, codes in sorted(_GROUPS.items()):
@@ -1216,6 +1240,28 @@ def render(inv: Inventory) -> str:
         n = counts.get(value, 0)
         w(f"| `{name}` | `{value}` | {n} | {grp} |")
     w("")
+    w("## bad_value families")
+    w("")
+    w(
+        "`bad_value` is shared by many sites, so each module or topic carries a `check` sub-tag. "
+        "Put the tag in `disable_checks` to silence only that family; `value` silences the whole code. "
+        "Two families are set at run time (`value_readiness` in the readiness helper, "
+        "`value_typed_args` in the typed-args bridge and `add_warning`), so their site counts below "
+        "come from the runtime helpers, not the static scan."
+    )
+    w("")
+    w("| `disable_checks` token | Static sites | Modules | Covers |")
+    w("|---|---|---|---|")
+    fam_sites: dict[str, list[Site]] = defaultdict(list)
+    for s in sites:
+        if s.check.startswith("value_"):
+            fam_sites[s.check].append(s)
+    for tag in BAD_VALUE_FAMILIES:
+        fs = fam_sites.get(tag, [])
+        mods = ", ".join(sorted({x.relpath.removeprefix(PKG + "/") for x in fs})) or "runtime helpers"
+        count = str(len(fs)) if fs else "runtime"
+        w(f"| `{tag}` | {count} | {mods} | {CHECK_NOTES[tag].split(': ', 1)[1]} |")
+    w("")
     w("## Off the compile path")
     w("")
     w(
@@ -1333,6 +1379,7 @@ RENDER_NOTES: dict[str, str] = {
     "mcp_server/tools_compile.py": "Offline by default. When a live render function is supplied, the render uses the box engine (runtime-identical).",
     "mcp_server/tools_jinja.py": "Live: posts the template to the box's Jinja engine and returns the rendered value.",
     "mcp_server/tools_recipe.py": "Live: renders recipe leaves through the box engine while grounding a recipe.",
+    "compiler/jinja_traps.py": "No render. Parses each template to find runtime traps (default() that misses None, unsafe methods, ISO and epoch-ms dates) before a run.",
     "doctor.py": "Environment self-check: confirms the Jinja engine is importable. Compares nothing about a playbook.",
 }
 TYPE_NOTES: dict[str, str] = {

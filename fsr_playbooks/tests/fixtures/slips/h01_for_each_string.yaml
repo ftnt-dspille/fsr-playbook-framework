@@ -1,0 +1,40 @@
+collection: FSRPB Probe H01 for_each_over_a_stri
+description: for_each over a string
+visible: true
+playbooks:
+- name: FSRPB Probe H01 for_each_over_a_stri
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make value
+  - name: Make value
+    type: set_variable
+    next: Per item
+    vars:
+      items_in: alpha,beta
+  - name: Per item
+    type: create_record
+    next: Write readback
+    module: alerts
+    operation: Replace
+    for_each:
+      item: '{{ vars.items_in }}'
+      parallel: false
+      condition: ''
+    fields:
+      name: FSRPB Probe H01 item {{ vars.item }}
+      description: for_each probe
+    step_variables: []
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H01 readback
+      description: items=[done]
+    step_variables: []
+  - name: Done
+    type: end

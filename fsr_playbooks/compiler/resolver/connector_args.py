@@ -273,6 +273,7 @@ class ConnectorArgsMixin:
         def config_agent_ids(self, connector: str, config_name: str) -> list[str]: ...
         def config_names(self, connector: str, agent_id: str | None = None) -> list[str]: ...
         def agents_warmed(self) -> bool: ...
+        def default_config_homes(self, connector: str) -> list[tuple[str, str]]: ...
         def resolve_agent_id(self, name_or_id: str) -> str | None: ...
         def agent_name(self, agent_id: str) -> str | None: ...
 
@@ -406,7 +407,7 @@ class ConnectorArgsMixin:
                         # setdefault kept the params value and threw the
                         # step-level one away without a word.
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_connector",
                             message=(f"param {k!r} is set twice with different "
                                      f"values -- under params: and at step "
                                      f"level; only the params: value is used"),
@@ -436,7 +437,7 @@ class ConnectorArgsMixin:
         provided = a.get("params") or {}
         if not isinstance(provided, dict):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_connector",
                 message="arguments.params must be a mapping",
                 path=f"{path}.arguments.params",
             ))
@@ -761,7 +762,7 @@ class ConnectorArgsMixin:
                 a["agent"] = agent_id
             elif remote and "" in homes:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_connector", severity="warning",
                     message=(f"{connector} config {cfg!r} exists on the hub and on "
                              f"{', '.join(names)}; using the hub's"),
                     path=f"{path}.arguments.config",
@@ -769,7 +770,7 @@ class ConnectorArgsMixin:
                 ))
             elif len(remote) > 1:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_connector",
                     message=(f"{connector} config {cfg!r} exists on several agents "
                              f"({', '.join(names)}) and not on the hub"),
                     path=f"{path}.arguments.config",
@@ -785,7 +786,7 @@ class ConnectorArgsMixin:
                 here = self.agent_name(agent_id) if agent_id else "self (the hub)"
                 avail = self.config_names(connector, agent_id)
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_connector",
                     message=(f"{connector} config {cfg!r} does not exist on {here}"
                              + (f"; it exists on: {', '.join(where)}" if where else "")),
                     path=f"{path}.arguments.config",
@@ -797,6 +798,34 @@ class ConnectorArgsMixin:
                 ))
         if not a.get("config"):
             cid = self.resolve_config_id(connector, None, agent_id)
+            if not cid and not agent_id and not explicit_agent:
+                # The hub has no config, so "" would fail INTEGRATION-12 at run time even
+                # when an agent holds a DEFAULT config: FSR's default lookup never looks at
+                # agents (Mantis 1380787). Run on the agent whose default it is.
+                agent_homes: list[tuple[str, str]] = [
+                    (h, c) for h, c in self.default_config_homes(connector) if h]
+                names = [self.agent_name(h) or h for h, _ in agent_homes]
+                if len(agent_homes) == 1:
+                    agent_id, cid = agent_homes[0]
+                    a["agent"] = agent_id
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE, check="value_connector", severity="warning",
+                        message=(f"{connector} has no configuration on the hub, only on agent "
+                                 f"{names[0]}; an empty config fails INTEGRATION-12 there "
+                                 f"(FortiSOAR does not use an agent's default, Mantis 1380787), "
+                                 f"so the step runs on {names[0]} with its default config"),
+                        path=f"{path}.arguments.config",
+                        suggestion=f"say so in the source: on_remote: {names[0]}",
+                    ))
+                elif len(agent_homes) > 1:
+                    errors.append(CompileError(
+                        code=ErrorCode.BAD_VALUE, check="value_connector",
+                        message=(f"{connector} has no configuration on the hub, only on agents "
+                                 f"{', '.join(names)}; an empty config fails INTEGRATION-12 "
+                                 f"(Mantis 1380787) and the agent cannot be guessed"),
+                        path=f"{path}.arguments.config",
+                        suggestion=f"set on_remote: to one of {', '.join(names)}",
+                    ))
             a["config"] = cid if cid else ""
 
     def _resolve_step_agent(self, a: dict, path: str, errors: list) -> str:
@@ -820,7 +849,7 @@ class ConnectorArgsMixin:
                 # since the name will fail on the hub unless recompiled there.
                 warmed = self.agents_warmed()
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_connector",
                     severity="error" if warmed else "warning",
                     message=(f"unknown agent {agent!r} (not on the warmed box)" if warmed
                              else f"agent {agent!r} is not resolved (no agents in this "
@@ -907,7 +936,7 @@ class ConnectorArgsMixin:
             explicit = a.pop("child_args", None)
             if explicit is not None and not isinstance(explicit, dict):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_connector",
                     message=(
                         "`child_args:` must be a mapping of the child "
                         f"playbook's parameters, got {type(explicit).__name__}"
@@ -921,7 +950,7 @@ class ConnectorArgsMixin:
                 dupes = sorted(set(hoisted) & set(explicit))
                 for k in dupes:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_connector",
                         message=(
                             f"child parameter {k!r} is given both at step level "
                             "and under `child_args:` -- keep one (prefer "
@@ -952,7 +981,7 @@ class ConnectorArgsMixin:
         provided_args = a.get("arguments") or {}
         if not isinstance(provided_args, dict):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_connector",
                 message="workflow_reference.arguments must be a mapping",
                 path=f"{path}.arguments.arguments",
             ))
@@ -970,7 +999,7 @@ class ConnectorArgsMixin:
                     # moved to child_args above.  Nothing more to validate.
                     return
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_connector",
                     message=f"target must be a string (playbook name), got {type(target_name).__name__}",
                     path=f"{path}.arguments.target",
                 ))
@@ -1097,7 +1126,7 @@ class ConnectorArgsMixin:
         provided_args = a.get("arguments")
         if provided_args is not None and not isinstance(provided_args, dict):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_connector",
                 message="trigger_tenant_playbook.arguments must be a mapping",
                 path=f"{path}.arguments.arguments",
             ))

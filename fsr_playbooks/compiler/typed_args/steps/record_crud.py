@@ -137,7 +137,7 @@ def expand_record_crud(
         # (not `collection:`), so a decompiled step never trips this.
         if "collection" in a:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 message=(
                     "update_record: `collection:` was the record IRI; use "
                     "`record:` for the record IRI and `module:` for the module. "
@@ -211,7 +211,7 @@ def expand_record_crud(
     if (on_conflict is not None or update_fields is not None) \
             and step_type != "create_record":
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_record",
             message=(
                 f"{step_type}: `on_conflict:` / `update_fields:` apply to "
                 "create_record only -- update_record already targets one "
@@ -224,7 +224,7 @@ def expand_record_crud(
     _CONFLICT = {"fail", "keep_existing", "update_all", "update_listed"}
     if on_conflict is not None and on_conflict not in _CONFLICT:
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_record",
             message=(
                 f"`on_conflict: {on_conflict!r}` is not a valid setting. "
                 f"Use one of: {', '.join(sorted(_CONFLICT))}."
@@ -255,7 +255,7 @@ def expand_record_crud(
 
     if on_conflict == "fail" and is_upsert:
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_record",
             message=(
                 "`on_conflict: fail` and `is_upsert: true` contradict: "
                 "failing on a collision means NOT using the upsert endpoint, "

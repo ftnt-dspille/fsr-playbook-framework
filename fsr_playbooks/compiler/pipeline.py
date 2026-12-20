@@ -9,10 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from .arg_validator import ArgValidator
+from .catalog_warmth import unwarmed_catalog_finding
 from .connector_output_refs import rewrite_connector_output_refs
 from .corpus_validator import CorpusValidator
+from .default_null_refs import normalize_default_null_refs
+from .dict_method_refs import normalize_dict_method_refs
 from .emitter import emit
 from .errors import CompileError, ErrorCode
+from .find_picklist_labels import normalize_find_picklist_labels
 from .ir import Collection
 from .linter import lint
 from .parser import _autofix_yaml_footguns, parse_yaml
@@ -22,6 +26,7 @@ from .resolver import Resolver
 from .step_bracket_refs import normalize_step_bracket_refs
 from .teaching import enrich_diagnostics
 from .validator import validate
+from .var_key_names import normalize_var_key_names
 
 # Step fields the compiler/parser/emitter rely on. If the loaded `ir.Step`
 # is missing any of these, an install is half-overwritten (a stale wheel
@@ -113,12 +118,45 @@ class CompileResult:
         return [e for e in self.errors if e.severity == "warning"]
 
 
+def resolve_step_types(coll: Collection, db_path: Path) -> list[CompileError]:
+    """Bind every step's step type on a blocked IR so it can be emitted.
+
+    ``compile_yaml`` returns the IR of a blocked playbook without resolving it, and
+    ``emit()`` refuses an unbound step. Diagnostic and slip-probe pushes need a
+    runnable copy of such a playbook (a trigger with its real step type); this runs
+    the resolver over the IR for that purpose and returns its findings. Blocking
+    findings stay blocking: the caller decides whether to emit.
+    """
+    resolver = Resolver(db_path)
+    try:
+        return resolver.resolve(coll)
+    finally:
+        resolver.close()
+
+
 def compile_yaml(
     text: str, db_path: Path,
     lax_codes: set[str] | None = None,
     reference_lint_enabled: bool = True,
 ) -> CompileResult:
-    """Compile YAML to FSR JSON.
+    """Compile YAML to FSR JSON, plus one warning when the catalog is not box-warmed.
+
+    The warning (see ``catalog_warmth``) is appended once per call, on every
+    return path, so verify and the push gate carry it through as well.
+    """
+    result = _compile_yaml(text, db_path, lax_codes, reference_lint_enabled)
+    finding = unwarmed_catalog_finding(db_path)
+    if finding is not None:
+        result.errors.append(finding)
+    return result
+
+
+def _compile_yaml(
+    text: str, db_path: Path,
+    lax_codes: set[str] | None = None,
+    reference_lint_enabled: bool = True,
+) -> CompileResult:
+    """Compile body; see :func:`compile_yaml`.
 
     lax_codes: iterable of ErrorCode values (or their str) to demote from
     error → warning before blocking checks fire. Use for round-trip Path B
@@ -185,11 +223,21 @@ def compile_yaml(
     # `vars.steps['Get_Joke']` renders empty at runtime; coerce it to the dotted
     # form before any check reads the references (validator, lint, typed walk).
     all_warnings.extend(normalize_step_bracket_refs(coll))
+    # `.items` / `.keys` ... with no call resolve to the dict METHOD; read the key instead.
+    all_warnings.extend(normalize_dict_method_refs(coll))
+    # `| default([]) | length` fails on a present-but-null field; add the boolean flag.
+    all_warnings.extend(normalize_default_null_refs(coll))
 
     def _blocked(errs: list[CompileError]) -> CompileResult:
         # Attach teaching examples to errors on high-foot-gun step types (0b).
         enrich_diagnostics(coll, errs)
         return CompileResult(errors=errs, ir=coll)
+
+    # `my-key` / `a.b` set_variable keys: rename + rewrite refs, or block when unsafe.
+    key_fixes = normalize_var_key_names(coll)
+    all_warnings.extend(key_fixes)
+    if any(e.severity == "error" for e in key_fixes):
+        return _blocked(all_warnings)
 
     lint_errs = _demote(lint(text, coll, db_path=db_path))
     if any(e.severity != "warning" for e in lint_errs):
@@ -210,6 +258,8 @@ def compile_yaml(
         errs = ArgValidator(resolver.conn).validate(coll)
         if not _has_blocking(errs):
             errs = CorpusValidator(resolver.conn).validate(coll)
+        # find_record picklist filters: a label becomes the item's IRI (box catalog).
+        all_warnings.extend(normalize_find_picklist_labels(coll, resolver.conn))
     finally:
         resolver.close()
     if _has_blocking(errs):

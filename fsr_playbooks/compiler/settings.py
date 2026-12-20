@@ -92,7 +92,7 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
         return []
     if not isinstance(raw, list):
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_settings",
             message="settings must be a list of setting mappings",
             path="settings",
         ))
@@ -102,13 +102,13 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
     for i, item in enumerate(raw):
         path = f"settings[{i}]"
         if not isinstance(item, dict):
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message="setting must be a mapping", path=path))
             continue
         unknown = sorted(str(k) for k in item if k not in _ALLOWED_KEYS)
         if unknown:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_settings",
                 message=(f"unknown setting key(s) {', '.join(unknown)}; allowed: "
                          f"{', '.join(sorted(_ALLOWED_KEYS))}"),
                 path=path))
@@ -116,12 +116,12 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
         name = item.get("name")
         if not isinstance(name, str) or not _NAME_RE.match(name):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_settings",
                 message="setting name must be an identifier (letters, digits, _; starts with a letter)",
                 path=f"{path}.name"))
             continue
         if name in seen:
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"duplicate setting {name!r}",
                                        path=f"{path}.name"))
             continue
@@ -129,37 +129,37 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
         kind = item.get("kind")
         if kind not in KINDS:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_settings",
                 message=f"setting {name!r}: kind must be one of {', '.join(KINDS)}",
                 path=f"{path}.kind"))
             continue
         ok = True
         label = item.get("label", name)
         if not isinstance(label, str) or not label:
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"setting {name!r}: label must be a non-empty string",
                                        path=f"{path}.label"))
             ok = False
         tooltip = item.get("tooltip")
         if tooltip is not None and not isinstance(tooltip, str):
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"setting {name!r}: tooltip must be a string",
                                        path=f"{path}.tooltip"))
             ok = False
         lo, hi = item.get("min"), item.get("max")
         if (lo is not None or hi is not None) and kind not in ("integer", "duration"):
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"setting {name!r}: min/max apply to integer and duration only",
                                        path=path))
             ok = False
         for bound_key, bound in (("min", lo), ("max", hi)):
             if bound is not None and (not isinstance(bound, int) or isinstance(bound, bool)):
-                errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+                errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                            message=f"setting {name!r}: {bound_key} must be an integer",
                                            path=f"{path}.{bound_key}"))
                 ok = False
         if isinstance(lo, int) and isinstance(hi, int) and lo > hi:
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"setting {name!r}: min ({lo}) is above max ({hi})",
                                        path=path))
             ok = False
@@ -169,12 +169,12 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
                     or not all(isinstance(o, str) and o for o in options)
                     or len(set(options)) != len(options)):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_settings",
                     message=f"setting {name!r}: select needs options, a non-empty list of distinct strings",
                     path=f"{path}.options"))
                 ok = False
         elif options is not None:
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"setting {name!r}: options apply to select only",
                                        path=f"{path}.options"))
             ok = False
@@ -182,12 +182,12 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
         if kind == "duration":
             if unit not in DURATION_UNITS:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_settings",
                     message=f"setting {name!r}: duration needs unit: {' | '.join(DURATION_UNITS)}",
                     path=f"{path}.unit"))
                 ok = False
         elif unit is not None:
-            errors.append(CompileError(code=ErrorCode.BAD_VALUE,
+            errors.append(CompileError(code=ErrorCode.BAD_VALUE, check="value_settings",
                                        message=f"setting {name!r}: unit applies to duration only",
                                        path=f"{path}.unit"))
             ok = False
@@ -196,7 +196,7 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
             if (not isinstance(vw, dict) or set(vw) != {"setting", "equals"}
                     or not isinstance(vw.get("setting"), str)):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_settings",
                     message=f"setting {name!r}: visible_when must be {{setting: <name>, equals: <value>}}",
                     path=f"{path}.visible_when"))
                 ok = False
@@ -214,7 +214,7 @@ def parse_settings(raw: Any, errors: list[CompileError]) -> list[Setting]:
     for s in out:
         if s.visible_when and s.visible_when["setting"] not in names:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_settings",
                 message=(f"setting {s.name!r}: visible_when names unknown setting "
                          f"{s.visible_when['setting']!r}"),
                 path=f"settings.{s.name}.visible_when"))
@@ -304,7 +304,7 @@ def attach_settings(playbooks: list[Any], settings: list[Setting],
             problem = check_value(setting, value)
             if problem:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_settings",
                     message=(f"playbook {pb.name!r} Configuration: setting "
                              f"{setting.name!r} {problem} (got {value!r})"),
                     path=f"playbooks.{pb.name}.Configuration.{setting.name}"))
@@ -318,7 +318,7 @@ def attach_settings(playbooks: list[Any], settings: list[Setting],
         args = step.arguments
         if SCHEMA_VAR in step_vars(step):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_settings",
                 message=f"{SCHEMA_VAR} is reserved; the compiler writes it from settings:",
                 path=f"playbooks.{pb.name}.Configuration"))
         pairs = carriers.get(id(step))

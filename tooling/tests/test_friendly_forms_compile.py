@@ -47,6 +47,13 @@ def _scaffold(example: dict) -> str:
         re.findall(r"vars\.input\.params\.([A-Za-z_][A-Za-z0-9_]*)",
                    yaml.safe_dump(middle))
     ))
+    # A decision reads its illustrative variable (`vars.score`) that no step sets here:
+    # declare it as a playbook parameter, as the params above, so it is not undefined.
+    if stype == "decision":
+        for name in re.findall(r"vars\.([A-Za-z_][A-Za-z0-9_]*)", yaml.safe_dump(middle)):
+            if name not in {"input", "steps", "item"}:
+                params.append(name)
+        params = sorted(set(params))
 
     pb = {
         "collection": "T",

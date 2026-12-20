@@ -136,7 +136,7 @@ class RewriterMixin:
         for (jkey, key), step_idxs in rewrites_done.items():
             for si in sorted(i for i in step_idxs if i >= 0):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_ref",
                     message=(
                         f"`vars.steps.{jkey}.{key}` rewritten to `vars.{key}` -- "
                         f"set_variable outputs live at top-level vars, not "
@@ -198,7 +198,7 @@ class RewriterMixin:
         for p in sorted(rewrites_done):
             for si in sorted(i for i in rewrites_done[p] if i >= 0):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_ref",
                     severity="warning",
                     message=(
                         f"`vars.input.{p}` rewritten to "
@@ -284,7 +284,7 @@ class RewriterMixin:
         for name in sorted(rewritten):
             for si in sorted(rewritten[name]):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"`vars.inputs.{name}` rewritten to `vars.input.params.{name}` -- the inputs= "
                              f"route fills vars.inputs, but the Execute dialog, an API run with the trigger "
                              f"values and a parent playbook fill vars.input.params; params works on all of them"),
@@ -293,7 +293,7 @@ class RewriterMixin:
         for name in sorted(starved):
             for si in sorted(starved[name]):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"{name!r} is listed under parameters: only, so `vars.inputs.{name}` reads empty on an "
                              f"API run, and rewriting it to `vars.input.params.{name}` would not help there "
                              f"(`vars.{name}` holds the value). Add it to the start step's inputVariables."),
@@ -303,7 +303,7 @@ class RewriterMixin:
         for name in sorted(unknown):
             for si in sorted(unknown[name]):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"`vars.inputs.{name}` is filled only by a run started with inputs=, not by the "
                              f"Execute dialog or a parent playbook's call; declare {name!r} under the start "
                              f"step's inputVariables (and parameters:) and read `vars.input.params.{name}`"),
@@ -375,7 +375,7 @@ class RewriterMixin:
             slug = stepname.replace(" ", "_")
             for si in sorted(i for i in sis if i >= 0):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_ref",
                     severity="warning",
                     message=(
                         f"`vars.input.params.{name}` steered to "
@@ -426,7 +426,7 @@ class RewriterMixin:
         for name in sorted(seen):
             for si in sorted(seen[name]):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_ref",
                     message=(
                         f"`vars.input.params.{name}` references playbook "
                         f"parameter {name!r}, which is not declared. Add "
@@ -548,7 +548,7 @@ class RewriterMixin:
                 self._walk_strings_inplace(container, _patch)
                 if hits:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_ref",
                         message=(f"step {step.id!r}: arrow ... .timestamp() was rewritten to "
                                  f".int_timestamp ({sum(hits)} use(s)); on FortiSOAR 8.0.1 timestamp "
                                  f"is an int property and the call form fails at run time"),
@@ -592,7 +592,7 @@ class RewriterMixin:
                         item["name"] = new
                         renames[old] = new
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_ref",
                             message=(
                                 f"set_variable key {old!r} is reserved by FSR "
                                 f"runtime; auto-renamed to {new!r}. Downstream "
@@ -610,7 +610,7 @@ class RewriterMixin:
                         item["name"] = new
                         renames[old] = new
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_ref",
                             message=(
                                 f"set_variable key {old!r} is reserved by FSR "
                                 f"runtime; auto-renamed to {new!r}. Downstream "
@@ -637,7 +637,7 @@ class RewriterMixin:
                         args[new] = args.pop(old)
                         renames[old] = new
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_ref",
                             message=(
                                 f"set_variable key {old!r} is reserved by FSR "
                                 f"runtime; auto-renamed to {new!r}. Downstream "

@@ -162,7 +162,7 @@ def _parse_exported_tags(raw: Any, errors: list[CompileError]) -> list[str] | No
         return None
     if not isinstance(raw, list):
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_yaml",
             message="exported_tags must be a list of tag names",
             path="exported_tags",
         ))
@@ -237,7 +237,7 @@ def _autofix_yaml_footguns(text: str, errors: list[CompileError]) -> str:
                 break
             text = fixed
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="warning",
+                code=ErrorCode.BAD_VALUE, check="value_yaml", severity="warning",
                 message=(f"line {pm.line + 1}: an unquoted value contains a "
                          "colon that YAML reads as a second mapping key; "
                          "auto-quoted the whole value."),
@@ -251,7 +251,7 @@ def _autofix_yaml_footguns(text: str, errors: list[CompileError]) -> str:
                 text = fixed
                 for f in norway:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE, severity="warning",
+                        code=ErrorCode.BAD_VALUE, check="value_yaml", severity="warning",
                         message=f"line {f.line}: {f.message}",
                         path=f"<line {f.line}>"))
     except Exception:  # noqa: BLE001 -- advisory; never block the parse
@@ -347,7 +347,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
     has_into = "into_collection" in doc
     if has_collection and has_into:
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_yaml",
             message="set EITHER `collection:` (wrap mode) OR "
                     "`into_collection:` (per-playbook mode), not both",
             path="collection",
@@ -394,7 +394,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             continue
         if "uid" in pb_raw:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_yaml",
                 message="playbook.uid is not allowed -- identify playbooks by `name:` only",
                 path=f"{pb_path}.uid",
             ))
@@ -433,7 +433,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 continue
             if "id" in s_raw:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=(
                         "step.id is not allowed -- identify steps by `name:` "
                         "only; references in `next:` use the name verbatim"
@@ -480,7 +480,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 stype = "end"
                 s_raw["type"] = "end"
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     severity="warning",
                     message="step type 'stop' auto-rewritten to 'end'",
                     path=f"{sp}.type",
@@ -522,7 +522,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 hint = (" For manual_input, write title, description and inputs at the step level, "
                         "the way options is written") if stype == "manual_input" else ""
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     severity="warning",
                     message=(
                         "`arguments:` wrapper auto-hoisted to the step level "
@@ -550,7 +550,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             # Reject legacy nested shapes that have step-level shortcuts.
             if stype == "decision" and "conditions" in args:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=(
                         "decision: write `conditions:` at the step level "
                         "(not under `arguments:`)"
@@ -560,7 +560,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 continue
             if stype == "manual_input" and "options" in args:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=(
                         "manual_input: write `options:` at the step level "
                         "(not under `arguments:`)"
@@ -570,7 +570,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 continue
             if stype == "set_variable" and "arguments" in s_raw:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=(
                         "set_variable: write a top-level `vars:` mapping; "
                         "`arguments:` is not used"
@@ -588,7 +588,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if "set" in s_raw:
                 if "step_variables" in args:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=(
                             "step.set: conflicts with step_variables "
                             "(both compile to arguments.step_variables) -- pick one"
@@ -597,7 +597,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     ))
                 elif not isinstance(s_raw["set"], dict):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="step.set must be a mapping of name → value",
                         path=f"{sp}.set",
                     ))
@@ -615,7 +615,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if "configuration_schema" in s_raw:
                 if stype != "start":
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=(
                             "`configuration_schema:` is only valid on a "
                             "`start` step (the Data Ingestion Wizard form)"
@@ -624,7 +624,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     ))
                 elif "step_variables" in args:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=(
                             "step.configuration_schema conflicts with "
                             "step_variables (both write arguments.step_variables) "
@@ -636,7 +636,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     cs = s_raw["configuration_schema"]
                     if not isinstance(cs, (dict, list)):
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             message="configuration_schema must be a mapping or list",
                             path=f"{sp}.configuration_schema",
                         ))
@@ -657,14 +657,14 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if "retry" in s_raw:
                 if "do_until" in args:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=("step.retry and do_until both set -- they "
                                  "compile to the same `do_until` block; pick one"),
                         path=f"{sp}.retry",
                     ))
                 elif not isinstance(s_raw["retry"], dict):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="step.retry must be a mapping (times/delay/until)",
                         path=f"{sp}.retry",
                     ))
@@ -674,7 +674,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                                          "retries"}
                     if unknown:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             message=(f"step.retry has unknown keys: "
                                      f"{sorted(unknown)}. Accepted: times, "
                                      f"delay, until"),
@@ -694,7 +694,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     # config is silently lost. Live-verified on 8.0.0.
                     if "condition" not in du:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             message=(
                                 "step.retry without `until` will be "
                                 "silently dropped by FSR at import time "
@@ -715,7 +715,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if "on_remote" in s_raw:
                 if "agent" in args:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=("step.on_remote and agent both set -- they "
                                  "compile to the same `agent`; pick one"),
                         path=f"{sp}.on_remote",
@@ -724,7 +724,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     rem = s_raw["on_remote"]
                     if not isinstance(rem, str) or not rem.strip():
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             message=("step.on_remote must be an agent name or "
                                      "'pick_from_record'"),
                             path=f"{sp}.on_remote",
@@ -744,7 +744,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if "post_comment" in s_raw:
                 if "message" in args:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=("step.post_comment and message both set -- "
                                  "they compile to the same `message` block; "
                                  "pick one"),
@@ -752,7 +752,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     ))
                 elif not isinstance(s_raw["post_comment"], str):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="step.post_comment must be a string",
                         path=f"{sp}.post_comment",
                     ))
@@ -778,7 +778,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     ]
                     for label in _norway_warnings:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             severity="warning",
                             message=(
                                 f"decision branch label parsed as YAML "
@@ -802,7 +802,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     )
                     if has_default:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             message=(
                                 "decision step has both a step-level "
                                 "`default:` and a default-flagged entry in "
@@ -825,7 +825,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     ]
                     for label in _norway_warnings:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             severity="warning",
                             message=(
                                 f"manual_input option label parsed as YAML "
@@ -864,7 +864,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     ]
                 elif top_vars is not None:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="set_variable.vars must be a mapping of name → value",
                         path=f"{sp}.vars",
                     ))
@@ -878,7 +878,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
 
             if "branches" in s_raw:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=(
                         "step-level `branches:` is not allowed -- write "
                         "`next:` on each entry of `conditions:` (decision) "
@@ -896,7 +896,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 # the same target. Match the user's standing preference for
                 # mechanical translation over prompt rules.
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     severity="warning",
                     message=(
                         "decision step has a step-level `next:` -- auto-"
@@ -922,7 +922,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if fe_raw is not None:
                 if stype in _FOR_EACH_DISALLOWED_HOSTS:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=(
                             f"for_each is not supported on step type "
                             f"{stype!r}. Attach for_each to a data /"
@@ -939,7 +939,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if fe_raw is not None:
                 if not isinstance(fe_raw, dict):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="for_each must be a mapping",
                         path=f"{sp}.for_each",
                     ))
@@ -950,7 +950,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     unknown = set(fe_raw.keys()) - accepted
                     if unknown:
                         errors.append(CompileError(
-                            code=ErrorCode.BAD_VALUE,
+                            code=ErrorCode.BAD_VALUE, check="value_yaml",
                             message=(
                                 f"for_each has unknown keys: {sorted(unknown)}. "
                                 f"Accepted: {sorted(accepted)}"
@@ -977,7 +977,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                                 for_each["batch_size"] = int(fe_raw["batch_size"])
                             except (TypeError, ValueError):
                                 errors.append(CompileError(
-                                    code=ErrorCode.BAD_VALUE,
+                                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                                     message="for_each.batch_size must be an integer",
                                     path=f"{sp}.for_each.batch_size",
                                 ))
@@ -997,14 +997,14 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                                 cap = int(fe_raw[cap_key])
                             except (TypeError, ValueError):
                                 errors.append(CompileError(
-                                    code=ErrorCode.BAD_VALUE,
+                                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                                     message=f"for_each.{cap_key} must be an integer",
                                     path=f"{sp}.for_each.{cap_key}",
                                 ))
                             else:
                                 if not for_each["parallel"]:
                                     errors.append(CompileError(
-                                        code=ErrorCode.BAD_VALUE,
+                                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                                         severity="warning",
                                         message=(
                                             f"for_each.{cap_key} caps a *parallel* "
@@ -1016,7 +1016,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                                     ))
                                 if cap < 2:
                                     errors.append(CompileError(
-                                        code=ErrorCode.BAD_VALUE,
+                                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                                         severity="warning",
                                         message=(
                                             f"for_each.{cap_key}={cap} is below the "
@@ -1054,7 +1054,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             if with_raw is not None:
                 if not isinstance(with_raw, dict):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="step.with must be a mapping of name → Jinja expression",
                         path=f"{sp}.with",
                     ))
@@ -1064,7 +1064,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                             r"^[A-Za-z_][A-Za-z0-9_]*$", bind_name
                         ):
                             errors.append(CompileError(
-                                code=ErrorCode.BAD_VALUE,
+                                code=ErrorCode.BAD_VALUE, check="value_yaml",
                                 message=(
                                     f"with: binding name {bind_name!r} must be a "
                                     f"valid identifier (letter/underscore start)"
@@ -1074,7 +1074,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                             continue
                         if not isinstance(bind_expr, str):
                             errors.append(CompileError(
-                                code=ErrorCode.BAD_VALUE,
+                                code=ErrorCode.BAD_VALUE, check="value_yaml",
                                 message=(
                                     f"with: binding {bind_name!r} must be a "
                                     f"Jinja expression string"
@@ -1191,7 +1191,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             for pname, ptype in params_in.items():
                 if not isinstance(pname, str):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message="parameter names must be strings",
                         path=f"{pb_path}.parameters",
                     ))
@@ -1200,7 +1200,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                 tnorm = str(ptype).strip().lower() if ptype is not None else ""
                 if tnorm and tnorm not in _PARAM_TYPE_VOCAB:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_yaml",
                         message=(f"parameter {pname!r} has unknown type "
                                  f"{ptype!r}; allowed: "
                                  f"{', '.join(sorted(_PARAM_TYPE_VOCAB))}"),
@@ -1232,7 +1232,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
                     msg += (f". Your list-of-dicts form is not accepted; "
                             f"write it as: parameters: {{{pairs}}}")
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_yaml",
                 message=msg,
                 path=f"{pb_path}.parameters",
             ))
@@ -1250,7 +1250,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
         ann_raw = pb_raw.get("annotations") or []
         if not isinstance(ann_raw, list):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_yaml",
                 message="annotations must be a list",
                 path=f"{pb_path}.annotations",
             ))
@@ -1284,7 +1284,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
             kind = a_raw.get("kind", "note")
             if kind not in ("note", "block", "custom"):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=f"annotation.kind must be note|block|custom (got {kind!r})",
                     path=f"{ap}.kind",
                 ))
@@ -1317,7 +1317,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
         owners_raw = pb_raw.get("owners", []) or []
         if not isinstance(owners_raw, list):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_yaml",
                 message="`owners` must be a list of team names or IRIs",
                 path=f"{pb_path}.owners",
             ))
@@ -1335,7 +1335,7 @@ def parse_yaml(text: str) -> tuple[Collection | None, list[CompileError]]:
         if not owners:
             if explicit_private and is_private:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_yaml",
                     message=("`is_private: true` with no owners -- a private "
                              "playbook requires owner teams; emitting PUBLIC "
                              "(any team can run it, the SOAR default)"),
