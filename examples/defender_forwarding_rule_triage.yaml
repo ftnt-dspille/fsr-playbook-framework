@@ -145,7 +145,7 @@ playbooks:
         module: alerts
         record: "{{ vars.input.records[0]['@id'] }}"
         fields:
-          priority: "{{ vars.steps.Build_Classification.data.code_output.priority | picklist('priority') }}"
+          priority: "{{ 'TaskPriority' | picklist(vars.steps.Build_Classification.data.code_output.priority) }}"
 
       - name: Comment Verdict
         type: set_variable
