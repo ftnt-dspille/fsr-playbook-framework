@@ -186,6 +186,30 @@ def test_no_readiness_block_means_no_carrier():
     ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, min: two}]", "min must be a whole number"),
     ("  checks: [{id: a, kind: record_exists, module: alerts, label: x, where: {}}]", "where must be a non-empty"),
     ("  checks: [{id: a, kind: record_exists, label: x}]", "missing required key module"),
+    ("  checks: [{id: a, kind: global_variable, label: x}]", "missing required key name"),
+    ("  checks: [{id: a, kind: global_variable, name: V, not: x, label: x}]", "not must be a list"),
+    ("  checks: [{id: a, kind: role_permission, role: R, label: x}]", "missing required key module"),
+    ("  checks: [{id: a, kind: role_permission, role: R, module: alerts, grants: [fly], label: x}]",
+     "grants must list any of"),
+    ("  checks: [{id: a, kind: connector_action, connector: c, operation: o, expect: maybe, label: x}]",
+     "expect must be ok or error"),
+    ("  checks: [{id: a, kind: manual, label: x, useCase: Z}]", "unknown use case(s) Z"),
+    ("  connectors: [{name: c, useCase: Z}]", "unknown use case(s) Z"),
+    ("  connectors: [{name: c, configs: [x]}]", "unknown key(s) configs"),
+    ("  useCases: {A: x}", "must be a list of use case mappings"),
+    ("  useCases: [{label: x}]", "a use case needs an id"),
+    ("  useCases: [{id: A}, {id: A}]", "duplicate use case id"),
+    ("  useCases: [{id: A, playbook: x}]", "unknown key(s) playbook"),
+    ("  useCases: [{id: A, default: maybe}]", "default must be on or off"),
+    ("  useCases: [{id: A, requires: [B]}]", "which is not another use case"),
+    ("  useCases: [{id: A, schedules: nightly}]", "schedules must be a list of names"),
+    ("  useCases: [{id: A, overview: {metrics: [{label: x}]}}]", "a metric needs a label and a module"),
+    ("  useCases: [{id: A, overview: {metrics: [{label: x, module: alerts, tone: loud}]}}]",
+     "tone must be one of"),
+    ("  useCases: [{id: A, overview: {metrics: [{label: x, module: alerts, filters: [{field: name}]}]}}]",
+     "filters must be a list of"),
+    ("  useCases: [{id: A, overview: {steps: [{title: x, tab: nowhere}]}}]", "tab must be one of"),
+    ("  useCases: [{id: A, overview: {actions: [{label: x}]}}]", "an action is a playbook name"),
 ])
 def test_readiness_block_errors_are_clear(block, fragment):
     msgs = _errors(_yaml(block=block))
@@ -305,3 +329,57 @@ def test_fix_url_takes_an_app_path():
     - {id: b, kind: manual, label: B, fix: {url: "#/modules/alerts"}}"""
     res = compile_yaml(_yaml(block=block), default_db_path())
     assert res.ok, [e.message for e in res.errors]
+
+
+USE_CASES = """  connectors: [{name: activedirectory, useCase: [A, B]}, smtp]
+  useCases:
+    - id: A
+      label: Block addresses
+      summary: Blocks what an analyst approves.
+      default: on
+      playbooks: [Alpha]
+      overview:
+        metrics:
+          - {label: Open alerts, module: alerts, filters: [{field: status.itemValue, value: Open}], tone: warn}
+        actions: [{playbook: Alpha, label: Start}]
+        steps: [{title: Try it, text: Start Alpha., tab: actions}]
+    - {id: B, default: off, requires: [A], playbooks: ["collection:Other"], schedules: [Nightly sync]}
+  checks:
+    - {id: fmg-name, kind: global_variable, name: FMG_Name, not: ["<name>"], label: Name is set, useCase: A}
+    - {id: demo-ready, kind: global_variable, name: Demo_Status, starts: READY, label: Demo is ready, fix: {run: Other Setup}}
+    - {id: grants, kind: role_permission, role: Operator, module: alerts, grants: [read, update], label: Can work alerts, useCase: [A, B]}
+    - {id: refused, kind: connector_action, connector: activedirectory, operation: global_search, expect: error, label: Bad search is refused}"""
+
+
+def test_use_cases_compile_to_what_the_panel_reads_and_round_trip():
+    db = default_db_path()
+    first = compile_yaml(_yaml(block=USE_CASES), db)
+    assert first.ok, [e.message for e in first.errors]
+    doc = _carrier(first.fsr_json)
+    # A bare on/off is a YAML boolean; the panel reads the word.
+    assert [(u["id"], u["default"]) for u in doc["useCases"]] == [("A", "on"), ("B", "off")]
+    assert doc["useCases"][0]["overview"]["steps"][0]["tab"] == "actions"
+    assert [(c["name"], c.get("useCase")) for c in doc["connectors"]] == [
+        ("activedirectory", ["A", "B"]), ("smtp", None)]
+    by_id = {c["id"]: c for c in doc["checks"]}
+    assert by_id["fmg-name"]["useCase"] == "A"
+    assert by_id["demo-ready"]["starts"] == "READY"
+    assert by_id["refused"]["expect"] == "error"
+    authored = decompile_to_yaml(first.fsr_json, db, layout=False)
+    again = compile_yaml(authored, db)
+    assert again.ok, [e.message for e in again.errors]
+    assert _carrier(again.fsr_json) == doc
+
+
+def test_fix_run_outside_the_collection_needs_a_use_case_that_reaches_it():
+    check = "\n  checks: [{id: a, kind: manual, label: x, fix: {run: Elsewhere}}]"
+    assert not _errors(_yaml(block="  useCases: [{id: A, playbooks: [Elsewhere]}]" + check))
+    msgs = _errors(_yaml(block="  useCases: [{id: A, playbooks: [Alpha]}]" + check))
+    assert any("not a playbook in this collection" in m for m in msgs), msgs
+
+
+def test_a_document_without_use_cases_keeps_its_shape():
+    res = compile_yaml(_yaml(), default_db_path())
+    doc = _carrier(res.fsr_json)
+    assert list(doc) == ["v", "connectors", "checks"]
+    assert all("useCase" not in c for c in doc["connectors"])
