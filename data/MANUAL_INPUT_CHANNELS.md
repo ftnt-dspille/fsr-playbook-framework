@@ -101,8 +101,18 @@ With `false`, the run looks the same as one whose card was delivered and not yet
 answered. If a card never arrives, check this flag first, then look for the
 outbox row.
 
-- The UI Ask wizard sets the flag to `true`. A step written through the API has
-  to set it explicitly.
+- The playbook designer does not produce the skipped case: it offers Teams and
+  Slack only under "Collect input from external users", which sets the flag to
+  `true`. The case comes from an imported or generated playbook, or a step
+  written through the API, so set the flag explicitly there.
+- Treat `false` as "FortiSOAR users only": the channel list is ignored, by
+  design or not, and the prompt can still be answered in FortiSOAR.
+- `external_channel_list` is the "send a link" option, not the inline form. In
+  the same test with the Teams IRI in that list, no card was delivered with the
+  flag off or on. Whether a link was sent was not checked.
+- A sender of your own that polls pending inputs (`list_wfinput`) and reads
+  their channel list does not depend on this flag. With one running, leave the
+  flag `false`, or an inline Teams prompt can reach the user twice.
 - This repo's compiler also defaults it to `false`, and does not flag a step
   that sets `inline_channel_list` or `external_channel_list` with the flag off.
   Its internal-only check covers the external email subject, body and
