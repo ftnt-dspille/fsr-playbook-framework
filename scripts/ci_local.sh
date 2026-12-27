@@ -12,7 +12,7 @@ rm -rf "$venv"
 uv venv -q --python "${CI_PYTHON:-3.12}" "$venv"
 uv pip install -q --python "$venv/bin/python" pyyaml "ruamel.yaml" jinja2 openai \
   anthropic "mcp>=1.0" httpx pytest requests-mock anyio python-dotenv
-uv pip install -q --python "$venv/bin/python" mypy==2.1.0
+uv pip install -q --python "$venv/bin/python" mypy==2.1.0 'rpds-py<2026.12'
 uv pip install -q --python "$venv/bin/python" --no-deps -e packaging/fsr_playbooks
 
 export PY="$PWD/$venv/bin/python"
