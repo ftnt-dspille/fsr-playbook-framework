@@ -385,3 +385,15 @@ def test_sync_wires_a_recordless_schedule_playbook():
 def test_rejects_bad_sync_spec(kw):
     with pytest.raises(ValueError):
         _spec(**kw)
+
+
+def test_blank_cap_falls_back_to_the_spec_default():
+    """The wizard sends an unedited optional field as ''; the cap must not read as 0."""
+    text = render_ingestion_yaml(_spec(max_items=300, fetch_connector="acme-edr", fetch_operation="get",
+                                       fetch_params={"limit": "{{ vars.max_items }}"}))
+    assert "(vars.max_items | int) or 300" in text
+    fetch = next(p for p in yaml.safe_load(text)["playbooks"] if p["name"] == "> Acme EDR > Fetch")
+    over = [c["when"] for s in fetch["steps"] for c in s.get("conditions", []) if c.get("display") == "Over Cap"]
+    assert over and "(vars.record_cap | int)" in over[0]   # parsed: the dumped YAML may wrap the line
+    assert "{{ vars.record_cap }}" in text             # Fetch's own params read it too
+    assert "vars.max_items }}" not in text.replace("(vars.max_items | int) or 300 }}", "")

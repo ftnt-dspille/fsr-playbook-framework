@@ -466,13 +466,18 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
         ],
     }
 
+    def cap(text: str) -> str:
+        """Point a spec's ``vars.max_items`` at ``vars.record_cap``: the wizard passes an unedited optional
+        field as an empty string, and the cap must fall back to ``spec.max_items`` instead of reading 0."""
+        return text.replace("vars.max_items", "vars.record_cap")
+
     count = ("(vars.total | int)" if spec.page_param
              else f"({_path('vars.steps.Fetch.data', spec.records_path)} | default([], true) | length)")
 
     total_src = f"{_path('vars.steps.Fetch.data', spec.total_path or '')} | default(0) | int"
 
     def rest_params(offset: Any) -> dict[str, Any]:
-        query = dict(spec.query_params)
+        query = {k: cap(v) for k, v in spec.query_params.items()}
         if spec.page_param:
             query[spec.page_param] = str(offset)
             if spec.page_size_param:
@@ -492,7 +497,7 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
             "comment": spec.fetch_comment or f"The {lbl} connector's {spec.fetch_operation} operation "
                                             "over the watermark window; the Start form's fields arrive "
                                             "as vars (the wizard bakes them into the Configuration step).",
-            "params": dict(spec.fetch_params),
+            "params": {k: cap(v) for k, v in spec.fetch_params.items()},
             "mock_result": _Literal(json.dumps({"data": _mock_body(spec)}, indent=2) + "\n"),
             "next": "Within Cap",
         }
@@ -554,6 +559,9 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                         "after Create Record succeeds. A cold start (macro missing or '0') reads "
                         "now minus the backfill instead of the watermark.",
              "vars": {
+                 # A blank Maximum Records Per Run (the wizard sends an unedited optional field as "")
+                 # falls back to the spec's cap; every use below and in Fetch reads this var.
+                 "record_cap": f"{{{{ (vars.max_items | int) or {spec.max_items} }}}}",
                  "curr_timestamp": f"{{{{ arrow.utcnow().shift(seconds=-{spec.lag_seconds}).format('{spec.time_format}') }}}}",
                  "last_pull_time": "{% if vars.request.env_setup or not vars.steps.Get_Macro_Value.data['hydra:member'] "
                                    "or vars.steps.Get_Macro_Value.data['hydra:member'][0].value == '0' %}{% else %}"
@@ -587,14 +595,14 @@ def ingestion_template(spec: IngestionSpec) -> dict[str, Any]:
                             "window short, so reaching it fails too.")),
              "conditions": [
                  {"display": "Over Cap",
-                  "when": f"{{{{ {count} {'>' if spec.page_param else '>='} (vars.max_items | int) }}}}",
+                  "when": f"{{{{ {count} {'>' if spec.page_param else '>='} (vars.record_cap | int) }}}}",
                   "next": "Window Over Cap"},
                  {"display": "Within Cap", "default": True,
                   "next": "Fetch Remaining Pages" if spec.page_param else "Save Result"},
              ]},
             utils("Window Over Cap", "raise_exception",
                   {"msg": f"{{{{ {count} }}}} {lbl} records in the window from {{{{vars.window_from}}}} "
-                          "reach Maximum Records Per Run ({{vars.max_items}}); the watermark was not "
+                          "reach Maximum Records Per Run ({{vars.record_cap}}); the watermark was not "
                           "advanced. Raise the cap or shorten the schedule."},
                   mock_result=_Literal(json.dumps({"error": "window over Maximum Records Per Run"}) + "\n")),
             *([utils("Fetch Remaining Pages", "api_call", rest_params("{{ vars.item }}"),
