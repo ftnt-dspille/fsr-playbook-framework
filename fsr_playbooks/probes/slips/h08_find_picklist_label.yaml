@@ -1,0 +1,58 @@
+probe:
+  id: H08
+  title: find_record picklist filter by label
+  kind: slip
+  bug_class: find-picklist-label
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H08 readback
+      field: description
+      expect: found=[0]
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H08 picklist_label
+description: picklist by label
+visible: true
+playbooks:
+- name: FSRPB Probe H08 picklist_label
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make high
+  - name: Make high
+    type: create_record
+    next: Find high
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H08 marker
+      description: marker H08
+      severity: High
+    step_variables: []
+  - name: Find high
+    type: find_record
+    next: Write readback
+    module: alerts
+    filters:
+    - type: primitive
+      field: severity
+      value: High
+      operator: eq
+      _operator: eq
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H08 readback
+      description: found=[{{ vars.steps.Find_high | length }}]
+    step_variables: []
+  - name: Done
+    type: end

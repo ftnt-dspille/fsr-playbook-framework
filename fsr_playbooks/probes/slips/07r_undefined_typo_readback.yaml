@@ -1,0 +1,51 @@
+probe:
+  id: 07r
+  title: undefined step typo written to a record
+  kind: slip
+  bug_class: undefined-step-name
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: stepz
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe 07r readback
+      field: description
+      expect: readback=[hello]
+      correct: true
+  proven_on: 8.0.1-6095
+  notes: vars.stepz typo renders empty on 8.0.1-6095; the readback stores readback=[] (bug live when the stored value is not hello).
+collection: FSRPB Probe 07r Undefined Typo Readback
+description: Readback variant of 07 -- writes the typo'd value into a record so the stored value is observable.
+visible: true
+playbooks:
+- name: FSRPB Probe 07r Undefined Typo Readback
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make greeting
+  - name: Make greeting
+    type: set_variable
+    next: Read greeting
+    vars:
+      greeting: hello
+  - name: Read greeting
+    type: set_variable
+    next: Write readback
+    vars:
+      out: '{{ vars.stepz.Make_greeting.greeting }}'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 07r readback
+      description: readback=[{{ vars.out }}]
+    step_variables: []
+  - name: Done
+    type: end

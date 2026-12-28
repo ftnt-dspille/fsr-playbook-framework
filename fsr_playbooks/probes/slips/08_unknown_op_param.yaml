@@ -1,0 +1,36 @@
+probe:
+  id: 08
+  title: connector operation given a parameter it does not have
+  kind: slip
+  bug_class: connector-unknown-param
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: unknown_param
+    needle: xml_text
+  live:
+    outcome: fails
+  proven_on: 8.0.1-6095
+  notes: connector operation given a parameter the operation does not declare.
+collection: FSRPB Probe 08 Unknown Op Param
+description: connector operation given a parameter the operation does not have.
+visible: true
+playbooks:
+- name: FSRPB Probe 08 Unknown Op Param
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Parse xml
+  - name: Parse xml
+    type: connector
+    next: Done
+    connector: cyops_utilities
+    operation: xml_to_dictionary
+    config: ''
+    params:
+      xml: <a>1</a>
+      xml_text: <a>1</a>
+  - name: Done
+    type: end

@@ -1,0 +1,35 @@
+probe:
+  id: '00'
+  title: baseline playbook (clean)
+  kind: control
+  bug_class: baseline
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: passes
+  proven_on: 8.0.1-6095
+  notes: set_variable chain that must run clean.
+collection: FSRPB Slips Baseline
+description: Baseline playbook (should be clean).
+visible: true
+playbooks:
+  - name: FSRPB Slips Baseline
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make value
+      - name: Make value
+        type: set_variable
+        next: Stamp
+        vars:
+          greeting: "hello"
+      - name: Stamp
+        type: set_variable
+        next: Done
+        vars:
+          out: "{{ vars.steps.Make_value.greeting }}"
+      - name: Done
+        type: end

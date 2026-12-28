@@ -1,0 +1,64 @@
+probe:
+  id: H04
+  title: string false in a decision condition
+  kind: slip
+  bug_class: decision-string-bool
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: non_boolean_condition
+    needle: vars.flag
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe H04 readback
+      field: description
+      expect: verdict=[yes]
+  proven_on: 8.0.1-6095
+  notes: decision on a variable set to a string literal; the branch is taken on the wrong side. Caught by verify on the box run.
+collection: FSRPB Probe H04 string_false
+description: a string 'false' renders truthy
+visible: true
+playbooks:
+- name: FSRPB Probe H04 string_false
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make flag
+  - name: Make flag
+    type: set_variable
+    next: Branch
+    vars:
+      flag: 'false'
+  - name: Branch
+    type: decision
+    conditions:
+    - display: 'yes'
+      when: '{{ vars.flag }}'
+      next: Mark yes
+    - display: 'no'
+      when: '{{ not vars.flag }}'
+      next: Mark no
+  - name: Mark yes
+    type: set_variable
+    next: Write readback
+    vars:
+      verdict: 'yes'
+  - name: Mark no
+    type: set_variable
+    next: Write readback
+    vars:
+      verdict: 'no'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H04 readback
+      description: verdict=[{{ vars.verdict }}]
+    step_variables: []
+  - name: Done
+    type: end

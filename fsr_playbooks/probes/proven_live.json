@@ -1,0 +1,1096 @@
+{
+  "fsr_version": "8.0.1-6095",
+  "run_date": "20261216",
+  "cases": [
+    {
+      "id": "00",
+      "kind": "control",
+      "bug_class": "baseline",
+      "proven_on": "8.0.1-6095",
+      "verdict": "CONTROL OK",
+      "live": "PASSES LIVE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"ef0e5079-6002-47a3-ba91-2ad7c1fbfd65\", \"greeting\": \"hello\"}; {\"out\": \"hello\", \"debug\": true, \"task_id\": \"ef0e5079-6002-47a3-ba91-2ad7c1fbfd65\"}; {\"debug\": true, \"task_id\": \"ef0e5079-6002-47a3-ba91-2ad7",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CLEAN",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "`vars.steps.Make_value.greeting` rewritten to `vars.greeting` -- set_variable outputs live at top-level vars, not under the step-output namespace. While the step-ref form also works at runtime (live-v"
+        },
+        {
+          "code": "no_effect_step",
+          "severity": "warning",
+          "message": "this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect step is missing."
+        }
+      ]
+    },
+    {
+      "id": "01",
+      "kind": "slip",
+      "bug_class": "jinja-attribute-shadowing",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / CAUGHT",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run '1c3ac3aa-376a-4544-b3c2-9013b236701c' did not finish within 60.0s (currently None))",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.lookup.items in step 'create_per_key': '.items' resolves to the dict METHOD, not a key named 'items' (Jinja tries attributes before items) -- it renders as '<built-in method items"
+        }
+      ]
+    },
+    {
+      "id": "01b",
+      "kind": "control",
+      "bug_class": "jinja-attribute-shadowing",
+      "proven_on": "8.0.1-6095",
+      "verdict": "CONTROL OK",
+      "live": "PASSES LIVE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "[{\"id\": 8031, \"@id\": \"/api/3/alerts/a221bef7-85ce-4f32-b5df-a0f790da21e4\", \"url\": null, \"cVEs\": [], \"hunt\": [], \"name\": \"FSRPB Probe 01b item alpha\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-cff83b053bce\", \"icon\": null, \"uuid\": \"574a6ee2-7265-4701-815e-cff83",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CLEAN",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "02",
+      "kind": "slip",
+      "bug_class": "jinja-default-null",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{\"Error message\": \"CS-WF-8: The Jinja '{{ vars.tags | default('') | length }}' threw an error: 'object of type 'NoneType' has no len()'.\"}; {}; {\"tags\": null, \"debug\": true, \"task_id\": \"edf4f253-6abb-4e7b-a9e9-6b3b3feb4679\"}; {\"debug\": true, \"task_id\": \"edf4f253-6abb-4e7b-a9e9-6b3b3feb4679\"}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "step 'count_tags': `| default(...) | length` -- default() only replaces an UNDEFINED value; a field that is present but null stays None and `length` fails at run time (live: \"object of type 'NoneType'"
+        },
+        {
+          "code": "no_effect_step",
+          "severity": "warning",
+          "message": "this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect step is missing."
+        }
+      ]
+    },
+    {
+      "id": "02b",
+      "kind": "control",
+      "bug_class": "jinja-default-null",
+      "proven_on": "8.0.1-6095",
+      "verdict": "CONTROL OK",
+      "live": "PASSES LIVE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"debug\": true, \"task_id\": \"3f9447c8-f6fd-413f-a276-9f9f66f72cd1\", \"tag_count\": 0}; {\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"tags\": null, \"debug\": true, \"task_id\": \"3f9447c8-f6fd-413f-a276-9f9f66f72cd1\"}; {\"debug\": true, \"task_id\": \"3f9447c8-f6fd-413f-a276-9f9f66f72cd",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CLEAN",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "no_effect_step",
+          "severity": "warning",
+          "message": "this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect step is missing."
+        }
+      ]
+    },
+    {
+      "id": "03",
+      "kind": "slip",
+      "bug_class": "result-shape-guess",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"id\": 8033, \"@id\": \"/api/3/alerts/b366350e-1f6c-4eb5-a4cc-a965d17850db\", \"url\": null, \"cVEs\": [], \"hunt\": [], \"name\": \"FSRPB Probe 03 marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-cf",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "readback=[]"
+      },
+      "via": "03r",
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.steps.Make_alert.data['@id'] in step 'read_id': 'Make_alert' is a create_record step, whose result is the bare record -- `.data` renders empty"
+        }
+      ]
+    },
+    {
+      "id": "03r",
+      "kind": "slip",
+      "bug_class": "result-shape-guess",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"id\": 8034, \"@id\": \"/api/3/alerts/c5e57b88-ed40-4381-b760-16b273771066\", \"url\": null, \"cVEs\": [], \"hunt\": [], \"name\": \"FSRPB Probe 03r marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-c",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "readback=[]"
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.steps.Make_alert.data['@id'] in step 'read_id': 'Make_alert' is a create_record step, whose result is the bare record -- `.data` renders empty"
+        }
+      ]
+    },
+    {
+      "id": "04",
+      "kind": "slip",
+      "bug_class": "datetime-field-type",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / CAUGHT",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run '758f5886-5a35-45dd-8adf-9f7aec2e4f51' did not finish within 60.0s (currently None))",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "step 'make_alert' writes an ISO date string to field 'eventTime' -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading \"boolean ... datetime\" error"
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "kind": "slip",
+      "bug_class": "datetime-field-type",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run '5a68ef55-6478-400f-a3af-ae7655ef8bc8' did not finish within 60.0s (currently None))",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "step 'make_alert' writes epoch MILLISECONDS to a record field -- FortiSOAR accepts it and stores a garbage date; date fields are epoch seconds"
+        }
+      ]
+    },
+    {
+      "id": "05b",
+      "kind": "control",
+      "bug_class": "datetime-field-type",
+      "proven_on": "8.0.1-6095",
+      "verdict": "CONTROL OK",
+      "live": "PASSES LIVE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"id\": 8036, \"@id\": \"/api/3/alerts/8627f378-f3bc-4687-9805-6096e2bb466e\", \"url\": null, \"cVEs\": [], \"hunt\": [], \"name\": \"FSRPB Probe 05b marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-c",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CLEAN",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "06",
+      "kind": "slip",
+      "bug_class": "snippet-inlined-result",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NOT OBSERVABLE / SLIPS",
+      "live": "NOT OBSERVABLE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; [{\"id\": 8037, \"@id\": \"/api/3/alerts/987c93bb-d90c-45e5-bced-39ee8c3acf0c\", \"url\": null, \"name\": \"FSRPB Probe 06 marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-cff83b053bce\", \"icon\": nu",
+      "readback": null,
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "code_snippet 'snippet' inlines the whole output of step 'Find_alert' into its Python -- the engine pastes the full result with no size cap, and the sandbox token-scans the pasted text, so a record who"
+        }
+      ]
+    },
+    {
+      "id": "06b",
+      "kind": "control",
+      "bug_class": "snippet-inlined-result",
+      "proven_on": "8.0.1-6095",
+      "verdict": "CONTROL OK",
+      "live": "PASSES LIVE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; [{\"id\": 8038, \"@id\": \"/api/3/alerts/7dc40bf1-4fd7-4302-bf55-d93adc8684b1\", \"url\": null, \"name\": \"FSRPB Probe 06b marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-cff83b053bce\", \"icon\": n",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CLEAN",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "07",
+      "kind": "slip",
+      "bug_class": "undefined-step-name",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"bda4b452-fbaf-45d6-90e9-e7cbd29dcf1a\", \"greeting\": \"hello\"}; {\"out\": \"\", \"debug\": true, \"task_id\": \"bda4b452-fbaf-45d6-90e9-e7cbd29dcf1a\"}; {\"debug\": true, \"task_id\": \"bda4b452-fbaf-45d6-90e9-e7cbd29dc",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "readback=[]"
+      },
+      "via": "07r",
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.stepz in step 'read_greeting': 'stepz' is never defined by a SetVariable, step_variables, or playbook parameters, and is not a runtime key; it will evaluate empty at runtime"
+        }
+      ]
+    },
+    {
+      "id": "07b",
+      "kind": "slip",
+      "bug_class": "undefined-step-name",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NOT OBSERVABLE / CAUGHT",
+      "live": "NOT OBSERVABLE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"0becbe5e-c818-465c-84be-84367d050c2d\", \"greeting\": \"hello\"}; {\"out\": \"\", \"debug\": true, \"task_id\": \"0becbe5e-c818-465c-84be-84367d050c2d\"}; {\"debug\": true, \"task_id\": \"0becbe5e-c818-465c-84be-84367d050",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.steps.Make_salutation.greeting in step 'read_greeting': no step with jinja-key 'Make_salutation' in this playbook"
+        }
+      ]
+    },
+    {
+      "id": "07r",
+      "kind": "slip",
+      "bug_class": "undefined-step-name",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"d63a1d20-d929-4d68-9b69-89567e357638\", \"greeting\": \"hello\"}; {\"out\": \"\", \"debug\": true, \"task_id\": \"d63a1d20-d929-4d68-9b69-89567e357638\"}; {\"debug\": true, \"task_id\": \"d63a1d20-d929-4d68-9b69-89567e357",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "readback=[]"
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.stepz in step 'read_greeting': 'stepz' is never defined by a SetVariable, step_variables, or playbook parameters, and is not a runtime key; it will evaluate empty at runtime"
+        }
+      ]
+    },
+    {
+      "id": "08",
+      "kind": "slip",
+      "bug_class": "connector-unknown-param",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NO LONGER FAILS (FSR changed) / CAUGHT",
+      "live": "NO LONGER FAILS (FSR changed)",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"data\": {\"a\": \"1\"}, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"585e32de-065f-46ed-b68f-78d2cd879f25\"}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "unknown_param"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "unknown_param",
+          "severity": "error",
+          "message": "unknown param 'xml_text' on cyops_utilities.xml_to_dictionary"
+        }
+      ]
+    },
+    {
+      "id": "09",
+      "kind": "slip",
+      "bug_class": "connector-missing-required-param",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"Error message\": \"\\n Invalid params provided :: Parameters XML have either blank value or not provided  Connector :: cyops_utilitiesV3.7.3 Call for URL: https://localhost:9595/integration/execute/ failed with status code 400 \\n\"}; {\"debug\": true, \"task_id\": \"7f1fc7e3-a42e-4f18-a80c-ee7eee6cfcf3",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "missing_field"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "missing_field",
+          "severity": "error",
+          "message": "required param 'xml' on cyops_utilities.xml_to_dictionary is missing (required); FSR will reject the call at runtime"
+        }
+      ]
+    },
+    {
+      "id": "10",
+      "kind": "slip",
+      "bug_class": "record-unknown-field",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"id\": 8040, \"@id\": \"/api/3/alerts/f34b13dc-1de7-4fa8-9f58-54889d59c7e9\", \"url\": null, \"cVEs\": [], \"hunt\": [], \"name\": \"FSRPB Probe 10 marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-cf",
+      "readback": {
+        "field": "severity",
+        "found": true,
+        "value": "Low"
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "unknown_record_field"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "unknown_record_field",
+          "severity": "error",
+          "message": "module 'alerts' has no field 'severity_level_bogus'"
+        }
+      ]
+    },
+    {
+      "id": "11",
+      "kind": "slip",
+      "bug_class": "picklist-missing-value",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"Error message\": \"\\n FSR_CH_0000001 : The \\\"severity\\\" field is required to have a value from the \\\"Severity\\\" picklist. However, the provided value does not match any of the options listed in the specified picklist. URL: https://localhost/api/3/alerts Call for URL: https://localhost/api/3/aler",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "picklist value 'Ultra Critical Bogus' is not in picklist 'Severity' (valid: Critical, High, Low, Medium, Minimal)"
+        }
+      ]
+    },
+    {
+      "id": "12",
+      "kind": "slip",
+      "bug_class": "jinja-unknown-filter",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{\"Error message\": \"CS-WF-5: Inappropriate use of Jinja key: 'No filter named 'lenght'.' in Jinja template '{{ 'abcd' | lenght }}'.\"}; {}; {\"debug\": true, \"task_id\": \"a0b4a14e-f1a7-4331-8033-a36a368ce910\"}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "unknown_jinja_filter"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "unknown_jinja_filter",
+          "severity": "error",
+          "message": "Jinja filter 'lenght' at arguments.n is in none of the known sets (jinja2 built-ins, FSR, Ansible, the probed filter table) -- the render fails with \"No filter named 'lenght'\". Did you mean 'length'?"
+        }
+      ]
+    },
+    {
+      "id": "13",
+      "kind": "slip",
+      "bug_class": "decision-non-boolean",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / CAUGHT",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run 'd3b4f717-5fe1-4ba6-aac2-4e79b1456296' did not finish within 60.0s (currently None))",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "non_boolean_condition"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "non_boolean_condition",
+          "severity": "error",
+          "message": "decision step 'Branch' route 'has_items': vars.count is set to a int literal earlier in this playbook, so the route renders a non-bool -- FSR's decision engine requires isinstance(bool) and the step f"
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "kind": "slip",
+      "bug_class": "unreachable-step",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; \"This step was unreachable\"; {\"debug\": true, \"task_id\": \"93a9806f-90ca-44c3-ad4f-c55923918faa\"}",
+      "readback": {
+        "field": "description",
+        "found": false,
+        "value": ""
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "unreachable_step"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "unreachable_step",
+          "severity": "error",
+          "message": "step 'orphan_create' (Orphan create) is unreachable from the trigger -- no step's next/branches point to it"
+        }
+      ]
+    },
+    {
+      "id": "15",
+      "kind": "slip",
+      "bug_class": "branch-target-missing",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{\"Error message\": \"CS-WF-10: Either the Step IRI or the Condition is not set in one of the given conditions\"}; {}; {\"debug\": true, \"task_id\": \"b4c64acc-ca3d-4613-a11d-2dcdb4053faa\"}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "unknown_next_step"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "unknown_next_step",
+          "severity": "error",
+          "message": "branch target 'Stamp yes' does not match any step id"
+        }
+      ]
+    },
+    {
+      "id": "16",
+      "kind": "control",
+      "bug_class": "find-datetime-filter",
+      "proven_on": "8.0.1-6095",
+      "verdict": "CONTROL OK",
+      "live": "PASSES LIVE",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; [{\"id\": 8041, \"@id\": \"/api/3/alerts/cade6315-1069-4e14-90ea-17a42ba058e2\", \"url\": null, \"name\": \"FSRPB Probe 16 marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-815e-cff83b053bce\", \"icon\": nu",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CLEAN",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "16b",
+      "kind": "slip",
+      "bug_class": "find-datetime-filter",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"Error message\": \"\\n Internal Server Error. Check log 'prod.log' for more details URL: https://localhost/api/query/alerts?%24partial=true Call for URL: https://localhost/api/query/alerts failed with status code 400 \\n\"}; {\"id\": 8042, \"@id\": \"/api/3/alerts/ebca357d-6ded-4b79-86c3-8a103c0e5eca\", ",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "find_record filter on date field 'eventTime' sets type: primitive with the number 1767225600 -- /api/query answers 400 for a primitive date filter (live: Internal Server Error)"
+        }
+      ]
+    },
+    {
+      "id": "17",
+      "kind": "slip",
+      "bug_class": "result-key-typo",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"data\": {\"root\": {\"item\": \"1\"}}, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"0d1ddfb2-5d0a-47ec-82db-ad029b11c727\", \"item_value\": \"\"}; {\"debug\": true, \"task_id\": \"0d1ddfb2-5d0a-47ec-82db-a",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "readback=[]"
+      },
+      "via": "17r",
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "unknown_shape_downstream_reference",
+          "severity": "warning",
+          "message": "vars.steps.Parse_xml.data.root.itme resolves through unknown shape (connector_op safety=unknown; live shape not available)"
+        },
+        {
+          "code": "no_effect_step",
+          "severity": "warning",
+          "message": "this playbook reads or enriches but never writes a record or runs a changing action -- intended for pure triage? If it should record or contain an outcome, its effect step is missing."
+        }
+      ]
+    },
+    {
+      "id": "17r",
+      "kind": "slip",
+      "bug_class": "result-key-typo",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"data\": {\"root\": {\"item\": \"1\"}}, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"b94c2abc-fcac-402a-a1bf-7b2d0752659a\", \"item_value\": \"\"}; {\"debug\": true, \"task_id\": \"b94c2abc-fcac-402a-a1bf-7",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "readback=[]"
+      },
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "unknown_shape_downstream_reference",
+          "severity": "warning",
+          "message": "vars.steps.Parse_xml.data.root.itme resolves through unknown shape (connector_op safety=unknown; live shape not available)"
+        }
+      ]
+    },
+    {
+      "id": "18",
+      "kind": "slip",
+      "bug_class": "dict-method-as-field",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / CAUGHT",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run 'f4d181de-55b0-4298-b01b-f0e108aa92cd' did not finish within 60.0s (currently None))",
+      "readback": {
+        "field": "description",
+        "found": false,
+        "value": ""
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "Jinja reference vars.lookup.values in step 'make_alert': '.values' resolves to the dict METHOD, not a key named 'values' (Jinja tries attributes before items) -- it renders as '<built-in method values"
+        },
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "Jinja reference vars.lookup.get in step 'make_alert': '.get' resolves to the dict METHOD, not a key named 'get' (Jinja tries attributes before items) -- it renders as '<built-in method get>' and a loo"
+        }
+      ]
+    },
+    {
+      "id": "19",
+      "kind": "slip",
+      "bug_class": "required-record-field",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"Error message\": \"\\n name: This value should not be blank. URL: https://localhost/api/3/alerts Call for URL: https://localhost/api/3/alerts failed with status code 400 \\n\"}; {\"debug\": true, \"task_id\": \"09bea0bb-0e12-4f08-a342-c2f9a03b8779\"}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "required_record_field_missing"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "required_record_field_missing",
+          "severity": "error",
+          "message": "create_record into 'alerts' is missing required field 'name' -- the record API rejects this with 'This value should not be blank'"
+        }
+      ]
+    },
+    {
+      "id": "H01",
+      "kind": "slip",
+      "bug_class": "for-each-string",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"debug\": true, \"task_id\": \"d13c2bc1-011f-4dc7-9d08-f8b9a1bee7b6\", \"items_in\": \"alpha,beta\"}; {\"Error message\": \"\\\"CS-WF-3: Invalid format of value for for_each loop 'alpha,beta'. The error is 'Expecting value: line 1 column 1 (char 0)'.\\\"\"}; {\"debug\": true, \"task_id\": \"d13c2bc1-011f-4dc7-9d08-f",
+      "readback": null,
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "H02",
+      "kind": "slip",
+      "bug_class": "for-each-null",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"debug\": true, \"task_id\": \"2ac1e7c1-8eac-4a5b-9dac-e9e0c6fed204\", \"items_in\": null}; {\"Error message\": \"\\\"CS-WF-3: Invalid format of value for for_each loop 'None'. The error is 'Value provided is not a List'.\\\"\"}; {\"debug\": true, \"task_id\": \"2ac1e7c1-8eac-4a5b-9dac-e9e0c6fed204\"}; {}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "H03",
+      "kind": "slip",
+      "bug_class": "for-each-int",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"debug\": true, \"task_id\": \"ee514c16-808a-4e84-a7aa-a9a68892ef01\", \"items_in\": 3}; {\"Error message\": \"\\\"CS-WF-3: Invalid format of value for for_each loop '3'. The error is 'Value provided is not a List'.\\\"\"}; {\"debug\": true, \"task_id\": \"ee514c16-808a-4e84-a7aa-a9a68892ef01\"}; {}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "H04",
+      "kind": "slip",
+      "bug_class": "decision-string-bool",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / CAUGHT",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run 'd5ae511c-144f-4eff-9706-c8aacd1d3ca7' did not finish within 60.0s (currently None))",
+      "readback": {
+        "field": "description",
+        "found": false,
+        "value": ""
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "non_boolean_condition"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "non_boolean_condition",
+          "severity": "error",
+          "message": "decision step 'Branch' route 'yes': vars.flag is set to a str literal earlier in this playbook, so the route renders a non-bool -- FSR's decision engine requires isinstance(bool) and the step fails at"
+        }
+      ]
+    },
+    {
+      "id": "H05",
+      "kind": "slip",
+      "bug_class": "vars-key-dash",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"debug\": true, \"my-key\": \"v\", \"task_id\": \"213d624b-4bfa-4fba-a4ce-b0c051dc9623\"}; {\"debug\": true, \"task_id\": \"213d624b-4bfa-4fba-a4ce-b0c051dc9623\"}; {\"Error message\": \"CS-WF-5: Inappropriate use of Jinja key: ''dict object' has no attribute 'my'' in Jinja template 'value=[{{ vars.my-key }}]'.\"",
+      "readback": null,
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "Jinja reference vars.my in step 'write_readback': 'my' is never defined by a SetVariable, step_variables, or playbook parameters, and is not a runtime key; it will evaluate empty at runtime"
+        },
+        {
+          "code": "jinja_undefined_variable",
+          "severity": "warning",
+          "message": "bare name 'key' in step 'write_readback' is not defined -- not a vars.* reference, not an FSR global, and not a loop variable. It will evaluate empty at runtime"
+        }
+      ]
+    },
+    {
+      "id": "H06",
+      "kind": "slip",
+      "bug_class": "vars-key-space",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"debug\": true, \"my key\": \"v\", \"task_id\": \"a81776ee-3fe5-489a-8ce9-45b8702a4abf\"}; {\"debug\": true, \"task_id\": \"a81776ee-3fe5-489a-8ce9-45b8702a4abf\"}; {\"Error message\": \"CS-WF-6: Invalid Jinja syntax: 'value=[{{ vars.my key }}]' gives the error 'expected token 'end of print statement', got 'key'",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "jinja_syntax_error"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "jinja_syntax_error",
+          "severity": "error",
+          "message": "Jinja template at arguments.resource.description won't parse (line 1): expected token 'end of print statement', got 'key'"
+        },
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "Jinja reference vars.my in step 'write_readback': 'my' is never defined by a SetVariable, step_variables, or playbook parameters, and is not a runtime key; it will evaluate empty at runtime"
+        }
+      ]
+    },
+    {
+      "id": "H07",
+      "kind": "slip",
+      "bug_class": "jinja-int-nonnumeric",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NO LONGER FAILS (FSR changed) / SLIPS",
+      "live": "NO LONGER FAILS (FSR changed)",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"s\": \"abc\", \"debug\": true, \"task_id\": \"bf8f322b-5e16-4dcd-bbc1-4f8a0f34980b\"}; {\"debug\": true, \"task_id\": \"bf8f322b-5e16-4dcd-bbc1-4f8a0f34980b\"}; {\"id\": 8044, \"@id\": \"/api/3/alerts/0a83ce2d-c1c1-4f63-885e-cdc6f629e559\", \"url\": ",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "n=[0]"
+      },
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "H08",
+      "kind": "slip",
+      "bug_class": "find-picklist-label",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; []; {\"id\": 8045, \"@id\": \"/api/3/alerts/5456a71f-89fe-4ae7-a3b2-967ef4d994c6\", \"url\": null, \"cVEs\": [], \"hunt\": [], \"name\": \"FSRPB Probe H08 marker\", \"rule\": null, \"type\": {\"id\": 227, \"@id\": \"/api/3/picklists/574a6ee2-7265-4701-81",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "found=[0]"
+      },
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": []
+    },
+    {
+      "id": "H10",
+      "kind": "slip",
+      "bug_class": "decision-no-default",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NO LONGER FAILS (FSR changed) / SLIPS",
+      "live": "NO LONGER FAILS (FSR changed)",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{}; {}; {\"debug\": true, \"task_id\": \"ef967099-9206-437d-8e11-444b9d5e761f\"}; {}",
+      "readback": {
+        "field": "description",
+        "found": false,
+        "value": ""
+      },
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "decision 'decide': no default/else branch and no fall-through `next:`; if every condition evaluates false the run will stall. Either add a branch with `default: true` or set `next:` on the decision st"
+        }
+      ]
+    },
+    {
+      "id": "H13",
+      "kind": "slip",
+      "bug_class": "connector-config-missing",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NO LONGER FAILS (FSR changed) / CAUGHT",
+      "live": "NO LONGER FAILS (FSR changed)",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"data\": {\"a\": \"1\"}, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"debug\": true, \"task_id\": \"0dfcabf3-cf97-4881-a880-0a34e027e3e3\"}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "cyops_utilities config 'no_such_config_fsrpb' does not exist on self (the hub)"
+        }
+      ]
+    },
+    {
+      "id": "H15",
+      "kind": "slip",
+      "bug_class": "decision-var-typo",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / SLIPS",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{\"Error message\": \"Condition: \\\"\\\" is not boolean, it is a <class 'str'>.\"}; {}; {\"debug\": true, \"task_id\": \"bacb22e6-caad-4f46-9d5e-e6c25e722f59\", \"is_ready\": true}; {}; {}; {\"debug\": true, \"task_id\": \"bacb22e6-caad-4f46-9d5e-e6c25e722f59\"}; {}",
+      "readback": {
+        "field": "description",
+        "found": false,
+        "value": ""
+      },
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "non_boolean_condition",
+          "severity": "warning",
+          "message": "decision step 'Branch' route 'yes' renders a bare reference (its runtime value's type is unknown), not a strict bool -- FSR's decision engine requires isinstance(bool) and the step fails at runtime on"
+        },
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "decision 'branch': no default/else branch and no fall-through `next:`; if every condition evaluates false the run will stall. Either add a branch with `default: true` or set `next:` on the decision st"
+        },
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "Jinja reference vars.is_reddy in step 'branch': 'is_reddy' is never defined by a SetVariable, step_variables, or playbook parameters, and is not a runtime key; it will evaluate empty at runtime"
+        }
+      ]
+    },
+    {
+      "id": "H16",
+      "kind": "slip",
+      "bug_class": "tojson-datetime",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "fails",
+      "run_status": "failed",
+      "error_text": "{}; {\"Error message\": \"CS-WF-5: Inappropriate use of Jinja key: ''now' is undefined' in Jinja template '{{ now() }}'.\"}; {\"debug\": true, \"task_id\": \"326cf485-f971-4ac5-9e61-e7aa965eb5a2\"}; {}",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_var_reference"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_var_reference",
+          "severity": "error",
+          "message": "now() in step 'make_now' is undefined on FortiSOAR (the step fails at run time)"
+        }
+      ]
+    },
+    {
+      "id": "H19",
+      "kind": "slip",
+      "bug_class": "ignore-errors-read",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / CAUGHT",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished with error",
+      "error_text": "{\"Error message\": \"\\n FSR_CH_0000001 : The \\\"severity\\\" field is required to have a value from the \\\"Severity\\\" picklist. However, the provided value does not match any of the options listed in the specified picklist. URL: https://localhost/api/3/alerts Call for URL: https://localhost/api/3/alerts f",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "id=[]"
+      },
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "picklist value 'Bogus Level' is not in picklist 'Severity' (valid: Critical, High, Low, Medium, Minimal)"
+        }
+      ]
+    },
+    {
+      "id": "H22",
+      "kind": "slip",
+      "bug_class": "compare-str-int",
+      "proven_on": "8.0.1-6095",
+      "verdict": "NO LONGER FAILS (FSR changed) / SLIPS",
+      "live": "NO LONGER FAILS (FSR changed)",
+      "observed": "passes",
+      "run_status": "finished",
+      "error_text": "\"/api/3/workflow_steps/2b0bf0e8-dc7b-51c2-8aa9-30a54159e510\"; {\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"count\": 10, \"debug\": true, \"task_id\": \"e81d396b-399c-490e-9269-055bf24f8cbf\"}; {\"debug\": true, \"task_id\": \"e81d396b-399c-490e-9269-055bf24f8cbf\"}; {\"id\": 8048, \"@id\"",
+      "readback": null,
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "decision 'branch': no default/else branch and no fall-through `next:`; if every condition evaluates false the run will stall. Either add a branch with `default: true` or set `next:` on the decision st"
+        }
+      ]
+    },
+    {
+      "id": "H23",
+      "kind": "slip",
+      "bug_class": "datetime-field-format",
+      "proven_on": "8.0.1-6095",
+      "verdict": "FAILS DIFFERENTLY / CAUGHT",
+      "live": "FAILS DIFFERENTLY",
+      "observed": "fails",
+      "run_status": "no-run",
+      "error_text": "NO RUN RECORDED within 90s (playbook run '5fd6a922-8de2-487b-9c1c-19ce89d1d0cd' did not finish within 60.0s (currently None))",
+      "readback": null,
+      "via": null,
+      "fsrpb": "CAUGHT",
+      "fsrpb_codes": [
+        "bad_value"
+      ],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "error",
+          "message": "step 'make_alert' writes an ISO date string to field 'eventTime' -- FortiSOAR date fields take epoch SECONDS and refuse ISO with a misleading \"boolean ... datetime\" error"
+        }
+      ]
+    },
+    {
+      "id": "H24",
+      "kind": "slip",
+      "bug_class": "vars-key-dotted",
+      "proven_on": "8.0.1-6095",
+      "verdict": "STILL FAILS LIVE / SLIPS",
+      "live": "STILL FAILS LIVE",
+      "observed": "silent",
+      "run_status": "finished",
+      "error_text": "{\"data\": null, \"status\": \"Success\", \"message\": \"\", \"operation\": null}; {\"a.b\": 7, \"debug\": true, \"task_id\": \"ef0f12e6-1ac4-48ba-bbc1-4cc486dcd514\"}; {\"debug\": true, \"task_id\": \"ef0f12e6-1ac4-48ba-bbc1-4cc486dcd514\"}; {\"id\": 8049, \"@id\": \"/api/3/alerts/4867e730-7252-4aef-8739-6899ef5228c3\", \"url\": nu",
+      "readback": {
+        "field": "description",
+        "found": true,
+        "value": "v=[]"
+      },
+      "via": null,
+      "fsrpb": "SLIPS",
+      "fsrpb_codes": [],
+      "fsrpb_findings": [
+        {
+          "code": "bad_value",
+          "severity": "warning",
+          "message": "Jinja reference vars.a in step 'write_readback': 'a' is never defined by a SetVariable, step_variables, or playbook parameters, and is not a runtime key; it will evaluate empty at runtime"
+        }
+      ]
+    }
+  ]
+}

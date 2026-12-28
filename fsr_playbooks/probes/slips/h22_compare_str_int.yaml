@@ -1,0 +1,49 @@
+probe:
+  id: H22
+  title: string compared to an int in a decision
+  kind: slip
+  bug_class: compare-str-int
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: fails
+    error: null
+  proven_on: 8.0.1-6095
+  notes: hunt candidate; measured live on FortiSOAR 8.0.1.
+collection: FSRPB Probe H22 str_int
+description: string vs int
+visible: true
+playbooks:
+- name: FSRPB Probe H22 str_int
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make count
+  - name: Make count
+    type: set_variable
+    next: Branch
+    vars:
+      count: '10'
+  - name: Branch
+    type: decision
+    conditions:
+    - display: big
+      when: '{{ vars.count > 5 }}'
+      next: Write readback
+    - display: small
+      when: '{{ vars.count <= 5 }}'
+      next: Write readback
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H22 readback
+      description: checked=[yes]
+    step_variables: []
+  - name: Done
+    type: end

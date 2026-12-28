@@ -1,0 +1,39 @@
+probe:
+  id: '17'
+  title: connector result key typo (itme)
+  kind: slip
+  bug_class: result-key-typo
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: silent
+    via: 17r
+  proven_on: 8.0.1-6095
+  notes: 'silent: the connector result key typo renders empty. Judged by its readback companion 17r.'
+collection: FSRPB Probe 17 Result Key Absent
+description: reads a key the connector result does not contain (typo of the real key).
+visible: true
+playbooks:
+- name: FSRPB Probe 17 Result Key Absent
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Parse xml
+  - name: Parse xml
+    type: connector
+    next: Read value
+    connector: cyops_utilities
+    operation: xml_to_dictionary
+    config: ''
+    params:
+      xml: <root><item>1</item></root>
+  - name: Read value
+    type: set_variable
+    next: Done
+    vars:
+      item_value: '{{ vars.steps.Parse_xml.data.root.itme | string }}'
+  - name: Done
+    type: end

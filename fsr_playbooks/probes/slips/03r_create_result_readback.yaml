@@ -1,0 +1,55 @@
+probe:
+  id: 03r
+  title: create_record result .data['@id'] written to a record
+  kind: slip
+  bug_class: result-shape-guess
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_value
+    needle: .data
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe 03r readback
+      field: description
+      expect: readback=[/api/3/
+      correct: true
+  proven_on: 8.0.1-6095
+  notes: create_record result .data['@id'] renders empty on 8.0.1-6095; the readback stores readback=[] (bug live when the stored id is not an /api/3/ path).
+collection: FSRPB Probe 03r Create Result Readback
+description: Readback variant of 03 -- writes the wrong value into a second record so the stored value is observable.
+visible: true
+playbooks:
+- name: FSRPB Probe 03r Create Result Readback
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make alert
+  - name: Make alert
+    type: create_record
+    next: Read id
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 03r marker
+      description: slip 03r marker
+    step_variables: []
+  - name: Read id
+    type: set_variable
+    next: Write readback
+    vars:
+      new_id: '{{ vars.steps.Make_alert.data[''@id''] }}'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 03r readback
+      description: readback=[{{ vars.new_id }}]
+    step_variables: []
+  - name: Done
+    type: end

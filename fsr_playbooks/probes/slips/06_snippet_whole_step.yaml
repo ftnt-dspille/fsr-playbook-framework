@@ -1,0 +1,50 @@
+probe:
+  id: '06'
+  title: whole find_record result inlined into a code_snippet
+  kind: slip
+  bug_class: snippet-inlined-result
+  fsrpb:
+    severity: none
+    catalog: packaged
+  live:
+    outcome: unobserved
+  proven_on: 8.0.1-6095
+  notes: the snippet inlines the whole step result; the run finishes.
+collection: FSRPB Probe 06 Snippet Whole Step
+description: whole find_record result inlined into a code_snippet.
+visible: true
+playbooks:
+  - name: FSRPB Probe 06 Snippet Whole Step
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make alert
+      - name: Make alert
+        type: create_record
+        next: Find alert
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 06 marker"
+          description: "Array of open ports in this record"
+        step_variables: []
+      - name: Find alert
+        type: find_record
+        next: Snippet
+        module: alerts
+        filters:
+          - type: primitive
+            field: name
+            value: "FSRPB Probe 06 marker"
+            operator: eq
+            _operator: eq
+      - name: Snippet
+        type: code_snippet
+        next: Done
+        code: |
+          data = """{{ vars.steps.Find_alert }}"""
+          print(len(data))
+      - name: Done
+        type: end

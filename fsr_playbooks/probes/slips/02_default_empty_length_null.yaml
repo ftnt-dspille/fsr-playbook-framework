@@ -1,0 +1,38 @@
+probe:
+  id: '02'
+  title: default('') does not cover a present null
+  kind: slip
+  bug_class: jinja-default-null
+  fsrpb:
+    severity: warning
+    catalog: packaged
+    code: bad_value
+    needle: default
+  live:
+    outcome: fails
+    error: has no len()
+  proven_on: 8.0.1-6095
+  notes: default() only replaces an undefined value; a present null reaches length().
+collection: FSRPB Probe 02 Default Null Length
+description: default('') does not replace a present null; length then fails.
+visible: true
+playbooks:
+  - name: FSRPB Probe 02 Default Null Length
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make tags
+      - name: Make tags
+        type: set_variable
+        next: Count tags
+        vars:
+          tags: null
+      - name: Count tags
+        type: set_variable
+        next: Done
+        vars:
+          tag_count: "{{ vars.tags | default('') | length }}"
+      - name: Done
+        type: end

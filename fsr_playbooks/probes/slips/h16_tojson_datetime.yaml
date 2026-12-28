@@ -1,0 +1,42 @@
+probe:
+  id: H16
+  title: tojson on a datetime
+  kind: slip
+  bug_class: tojson-datetime
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: bad_var_reference
+    needle: now()
+  live:
+    outcome: fails
+    error: null
+  proven_on: 8.0.1-6095
+  notes: now() is not a FortiSOAR Jinja function; the step fails at run time.
+collection: FSRPB Probe H16 tojson_dt
+description: tojson of a datetime
+visible: true
+playbooks:
+- name: FSRPB Probe H16 tojson_dt
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make now
+  - name: Make now
+    type: set_variable
+    next: Write readback
+    vars:
+      now: '{{ now() }}'
+  - name: Write readback
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe H16 readback
+      description: json=[{{ vars.now | tojson }}]
+    step_variables: []
+  - name: Done
+    type: end

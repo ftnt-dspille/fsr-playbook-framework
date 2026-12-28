@@ -1,0 +1,38 @@
+probe:
+  id: '04'
+  title: ISO string written to a datetime field
+  kind: slip
+  bug_class: datetime-field-type
+  fsrpb:
+    severity: error
+    catalog: box
+    code: bad_value
+    needle: ISO
+  live:
+    outcome: fails
+    error: Could not convert PHP value
+  proven_on: 8.0.1-6095
+  notes: a string literal into a datetime field is rejected by the API at create time.
+collection: FSRPB Probe 04 ISO Date
+description: ISO string written to a datetime field (eventTime).
+visible: true
+playbooks:
+  - name: FSRPB Probe 04 ISO Date
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Make alert
+      - name: Make alert
+        type: create_record
+        next: Done
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 04 marker"
+          description: "slip 04 marker"
+          eventTime: "2026-01-01T00:00:00Z"
+        step_variables: []
+      - name: Done
+        type: end

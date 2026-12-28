@@ -1,0 +1,42 @@
+probe:
+  id: '05'
+  title: epoch milliseconds written to a datetime field
+  kind: slip
+  bug_class: datetime-field-type
+  fsrpb:
+    severity: error
+    catalog: box
+    code: bad_value
+    needle: MILLISECONDS
+  live:
+    outcome: fails
+  proven_on: 8.0.1-6095
+  notes: epoch milliseconds are read as seconds by the datetime field.
+collection: FSRPB Probe 05 Epoch Ms Date
+description: epoch milliseconds written to a datetime field (eventTime).
+visible: true
+playbooks:
+  - name: FSRPB Probe 05 Epoch Ms Date
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Set timestamp
+      - name: Set timestamp
+        type: set_variable
+        next: Make alert
+        vars:
+          timestamp: 1767225600
+      - name: Make alert
+        type: create_record
+        next: Done
+        module: alerts
+        operation: Replace
+        fields:
+          name: "FSRPB Probe 05 marker"
+          description: "slip 05 marker"
+          eventTime: "{{ vars.timestamp * 1000 }}"
+        step_variables: []
+      - name: Done
+        type: end

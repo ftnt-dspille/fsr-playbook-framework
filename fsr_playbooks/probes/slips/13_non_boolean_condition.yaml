@@ -1,0 +1,52 @@
+probe:
+  id: '13'
+  title: decision condition renders an int, not a boolean
+  kind: slip
+  bug_class: decision-non-boolean
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: non_boolean_condition
+    needle: vars.count
+  live:
+    outcome: fails
+    error: is not boolean
+  proven_on: 8.0.1-6095
+  notes: a decision condition must render a boolean.
+collection: FSRPB Probe 13 Non Boolean Condition
+description: decision condition renders a number/string, not a boolean.
+visible: true
+playbooks:
+  - name: FSRPB Probe 13 Non Boolean Condition
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Set count
+      - name: Set count
+        type: set_variable
+        next: Branch
+        vars:
+          count: 0
+      - name: Branch
+        type: decision
+        conditions:
+          - display: has_items
+            when: "{{ vars.count }}"
+            next: Branch yes
+          - display: none
+            when: "{{ vars.count == 0 }}"
+            next: Branch no
+      - name: Branch yes
+        type: set_variable
+        next: Done
+        vars:
+          verdict: "has items"
+      - name: Branch no
+        type: set_variable
+        next: Done
+        vars:
+          verdict: "none"
+      - name: Done
+        type: end

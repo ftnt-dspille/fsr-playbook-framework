@@ -1,0 +1,40 @@
+probe:
+  id: '14'
+  title: create_record that no route reaches
+  kind: slip
+  bug_class: unreachable-step
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: unreachable_step
+    needle: orphan_create
+  live:
+    outcome: silent
+    readback:
+      record: FSRPB Probe 14 marker
+      field: description
+      expect: present
+  proven_on: 8.0.1-6095
+  notes: a create_record step no route from the trigger reaches; the record is never created.
+collection: FSRPB Probe 14 Unreachable Step
+description: a create_record step that no route reaches.
+visible: true
+playbooks:
+- name: FSRPB Probe 14 Unreachable Step
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Done
+  - name: Orphan create
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 14 marker
+      description: slip 14 marker
+    step_variables: []
+  - name: Done
+    type: end

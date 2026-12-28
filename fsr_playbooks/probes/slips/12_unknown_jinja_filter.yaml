@@ -1,0 +1,33 @@
+probe:
+  id: '12'
+  title: mistyped Jinja filter (lenght)
+  kind: slip
+  bug_class: jinja-unknown-filter
+  fsrpb:
+    severity: error
+    catalog: packaged
+    code: unknown_jinja_filter
+    needle: lenght
+  live:
+    outcome: fails
+    error: No filter named
+  proven_on: 8.0.1-6095
+  notes: an unknown Jinja filter fails at render time.
+collection: FSRPB Probe 12 Unknown Jinja Filter
+description: mistyped Jinja filter (lenght).
+visible: true
+playbooks:
+  - name: FSRPB Probe 12 Unknown Jinja Filter
+    is_active: true
+    debug: true
+    steps:
+      - name: trigger
+        type: start
+        next: Count
+      - name: Count
+        type: set_variable
+        next: Done
+        vars:
+          n: "{{ 'abcd' | lenght }}"
+      - name: Done
+        type: end

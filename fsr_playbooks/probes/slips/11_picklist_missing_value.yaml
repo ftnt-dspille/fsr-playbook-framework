@@ -1,0 +1,37 @@
+probe:
+  id: '11'
+  title: create_record picklist value that does not exist
+  kind: slip
+  bug_class: picklist-missing-value
+  fsrpb:
+    severity: error
+    catalog: box
+    code: bad_value
+    needle: Ultra Critical Bogus
+  live:
+    outcome: fails
+  proven_on: 8.0.1-6095
+  notes: create_record picklist value that is not on the box's Severity picklist. Needs the box catalog (the packaged catalog does not list the box's picklist values).
+collection: FSRPB Probe 11 Picklist Missing Value
+description: create_record picklist value that does not exist on the box.
+visible: true
+playbooks:
+- name: FSRPB Probe 11 Picklist Missing Value
+  is_active: true
+  debug: true
+  steps:
+  - name: trigger
+    type: start
+    next: Make alert
+  - name: Make alert
+    type: create_record
+    next: Done
+    module: alerts
+    operation: Replace
+    fields:
+      name: FSRPB Probe 11 marker
+      description: slip 11 marker
+      severity: Ultra Critical Bogus
+    step_variables: []
+  - name: Done
+    type: end
