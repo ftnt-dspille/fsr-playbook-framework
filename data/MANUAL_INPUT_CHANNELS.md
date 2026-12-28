@@ -31,6 +31,8 @@ connector sources (microsoft-teams 3.1.1/3.2.0, slack 3.3.1).
 - Each channel maps to a **connector + operation** in the `rules_engine_channel`
   registry table. Teams/Slack deliver the form as an interactive card via the
   connector's bot listener.
+- Setting a channel is not enough: with `unauthenticated_input: false` the
+  Teams channel dispatch does not fire, and nothing reports it (see §3).
 - **The bot channels never identify the responder.** The resume payload contains
   only the submitted form values + routing ids. The connector listener receives
   the clicking user's identity from Teams/Slack and discards it. FortiSOAR
@@ -85,6 +87,44 @@ tenant's connector configuration at execution time.
 
 ## 3. Dispatch chain (pause → channel → resume)
 
+### Precondition: `unauthenticated_input: true`
+
+Tested by running the same ManualInput step twice, with the Microsoft Teams
+picklist IRI in `inline_channel_list` and only this flag changed:
+
+| `unauthenticated_input` | prompt | channel dispatch |
+|---|---|---|
+| `false` | saved, run waits (`awaiting`) | none: no outbox row (`rules_engine_pendingactions`), no connector call, no error, no log line |
+| `true` | saved, run waits (`awaiting`) | outbox row queued, connector op runs, card delivered |
+
+With `false`, the run looks the same as one whose card was delivered and not yet
+answered. If a card never arrives, check this flag first, then look for the
+outbox row.
+
+- The playbook designer does not produce the skipped case: it offers Teams and
+  Slack only under "Collect input from external users", which sets the flag to
+  `true`. The case comes from an imported or generated playbook, or a step
+  written through the API, so set the flag explicitly there.
+- Treat `false` as "FortiSOAR users only": the channel list is ignored, by
+  design or not, and the prompt can still be answered in FortiSOAR.
+- `external_channel_list` is the "send a link" option, not the inline form. In
+  the same test with the Teams IRI in that list, no card was delivered with the
+  flag off or on. Whether a link was sent was not checked.
+- A sender of your own that polls pending inputs (`list_wfinput`) and reads
+  their channel list does not depend on this flag. With one running, leave the
+  flag `false`, or an inline Teams prompt can reach the user twice.
+- This repo's compiler also defaults it to `false`, and does not flag a step
+  that sets `inline_channel_list` or `external_channel_list` with the flag off.
+  Its internal-only check covers the external email subject, body and
+  attachment keys, not the channel lists.
+- `true` also makes the prompt answerable through a public link without logging
+  in (`MANUAL_INPUT.md` §6), so set it with that in mind.
+- Only the Teams channel was tested both ways. Every channel-dispatched prompt
+  in the test appliance's outbox history had the flag set to `true`, but Slack
+  and Email were not tested with `false`.
+
+### Call chain
+
 Compiled modules, but the symbols are introspectable (`django.setup()` in the
 workflow venv, then `dir()`):
 
@@ -120,12 +160,35 @@ Timeout/cleanup celery tasks in `workflow.tasks`: `manual_input_timeout_task`
 | `input.schema` | `{title, description, inputVariables[]}` |
 | `input.bot_context` | optional `{service_url, conversation_id, source}` — set when the playbook was triggered by a bot command |
 | `response_mapping.options` | `[{option, step_iri(, primary)}]` |
-| `owner_details` | assignment block; `externalRecipients`/`emailRecipients` carry the Teams conversation id/link or email |
+| `owner_details` | assignment block; `externalRecipients`/`emailRecipients` carry the Teams conversation id/link, user email or channel name |
 
-Conversation resolution order in the Teams connector
-(`get_conversation_id`): explicit `conversation_id` param →
-`input.bot_context.conversation_id` → `owner_details.externalRecipients` /
-`emailRecipients`.
+### How the Teams connector picks the conversation
+
+`get_conversation_id` takes the first non-empty value in this order (same code
+in microsoft-teams 3.2.0 and microsoft-teams-v2 4.1.8):
+
+1. `owner_details.externalRecipients`
+2. `owner_details.emailRecipients`
+3. `input.bot_context.conversation_id`
+4. the explicit `conversation_id` param
+
+So a recipient on the step overrides the chat the bot command came from.
+
+**`emailRecipients` does not send an email on the Teams channel.** It is the
+fallback recipient when `externalRecipients` is empty. The connector resolves
+the chosen value (`extract_conversation_id`) by trying, in order:
+
+1. a Teams link, taking the conversation or channel id out of it
+2. a user: `GET /users/<value>`, then `POST /v3/conversations` to open the bot's
+   1:1 chat with that user
+3. a channel: `<team>/<channel>`, or `<team>` alone for its `General` channel
+4. otherwise the value itself, used as the conversation id
+
+An email address resolves at step 2, and the card arrives in that user's Teams
+chat. A failed user lookup is only logged, at info or debug level, and falls
+through to the next step. An address that cannot be resolved therefore reaches
+step 4 and is sent on as if it were a conversation id. Email delivery is a
+separate channel (`Email` → `smtp.send_email`, §2).
 
 ## 4. Microsoft Teams end-to-end
 
@@ -161,7 +224,7 @@ path). Files (relative to the connector package):
 4. **Card cleanup** — after a successful submit the listener deletes the card
    message (`delete_activity`). Racing a second click yields
    *"This input request is already submitted or the relevant playbook is
-   terminated!"*.
+   terminated!"* (see "Resume replies" below).
 5. **Bot reply** — the playbook's post-resume steps send text back through the
    same op with `type: "Text Message"` (the SP playbooks wire a
    `Set Response`/`Set Bot Response` variable → connector step).
@@ -171,6 +234,25 @@ The FortiSOAR-for-Microsoft-Teams app SP (v1.0.0) playbooks
 `owner_detail.externalRecipients = {{vars.conversation_id}}` where
 `vars.conversation_id` comes from `vars.bot_context.conversation_id`, captured
 by the listener when the user first invoked the bot command.
+
+### Resume replies: what the user sees in Teams
+
+| `wfinput_resume` result | bot reply |
+|---|---|
+| success (first submit) | `Input submitted successfully` |
+| HTTP 400 `The linked playbook is either no longer active or has already been resumed.` (second submit) | `This input request is already submitted or the relevant playbook is terminated!` |
+| any other HTTP error, connection error or timeout | the same "already submitted" message |
+
+The first two rows were observed by submitting the same card data twice through
+the listener's own `process_command('resume_playbook')`. The run finished on the
+first submit with the answer recorded, and the second left it finished.
+
+The third row is from the source: `make_rest_call` catches every
+`requests` exception and returns `{"totalItems": 0}`, and `resume_playbook` maps
+that to the one message (`PLAYBOOK_RESUME_ERROR_MESSAGE`). The reply alone
+therefore does not prove a double submit. Read the platform's response in the
+listener log, or check the run's status. The listener deletes the card after
+either reply, so the user cannot retry from it.
 
 ## 5. Slack end-to-end (same pattern)
 
@@ -266,7 +348,8 @@ keys, per option 1 above).
   `The linked playbook is either no longer active or has already been
   resumed.` — the message behind the listener's
   *"This input request is already submitted or the relevant playbook is
-  terminated!"* reply.
+  terminated!"* reply. The listener gives that reply for other resume failures
+  too (§4, "Resume replies").
 - **workflow/manual-input mismatch hazard**: `wfinput_resume` trusts the URL's
   workflow pk. Posting input N against a *different* run's URL corrupts both —
   the URL run fails with `CS-WF-2: Either the playbook is invalid or the
@@ -301,3 +384,8 @@ trail will not name the Teams/Slack responder.
   corruption is documented as a hazard); double-submit rejected with
   "The linked playbook is either no longer active or has already been
   resumed." (probe D); record-less prompts wrote no `Resume` audit row.
+- Teams channel probes (microsoft-teams-v2 4.1.8 against a mock Graph
+  and Bot Framework, not a live tenant): the `unauthenticated_input` comparison
+  (§3), delivery to a user resolved from `emailRecipients` (§3), and the double
+  submit (§4). The submits started inside the listener's handler, so the signed
+  Bot Framework request that a real click sends was not exercised.

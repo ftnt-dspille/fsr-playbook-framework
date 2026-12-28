@@ -187,7 +187,7 @@ class CorpusValidator:
                 (str(x) for x in allowed), key=lambda s: s.lower(),
             )
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_catalog",
                 message=(
                     f"{stype}.arguments.{k}={v!r} not seen in any of the "
                     f"corpus samples for this step type"

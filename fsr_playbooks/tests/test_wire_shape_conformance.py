@@ -187,7 +187,8 @@ collection: c
 playbooks:
   - name: P
     steps:
-      - {name: Start, type: start}
+      - {name: Start, type: start, next: Seed}
+      - {name: Seed, type: set_variable, vars: {x: true}, next: Route}
       - name: Route
         type: decision
         conditions:

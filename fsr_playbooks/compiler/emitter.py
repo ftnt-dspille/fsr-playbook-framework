@@ -618,6 +618,16 @@ def _clean_step_arguments(args: dict[str, Any]) -> None:
             fe.pop("break_loop", None)
 
 
+class UnboundStepError(ValueError):
+    """A step reached the emitter without a resolved step type.
+
+    Only happens when a blocking check stopped the compile before the resolver
+    bound step types (the step keeps ``stepType: null`` and empty arguments).
+    The box stores such a step, but the playbook has no runnable trigger, so
+    emitting it silently produces a dead playbook. Refuse instead.
+    """
+
+
 def _emit_step(s: Step, step_uuid: str, top: int, left: int,
                group_iri: str | None = None) -> dict[str, Any]:
     args = dict(s.arguments or {})
@@ -639,6 +649,12 @@ def _emit_step(s: Step, step_uuid: str, top: int, left: int,
         args["query"] = q
         args["checkboxFields"] = True
     _clean_step_arguments(args)
+    if not s.step_type_uuid:
+        raise UnboundStepError(
+            f"step {s.name or s.id!r} (type {s.type!r}) has no resolved step type: the "
+            "playbook was blocked before the resolver ran, so the step would be stored with "
+            "stepType null and no arguments (a playbook that cannot run). Resolve the IR "
+            "first (pipeline.resolve_step_types) or fix the blocking error.")
     return {
         "@type": "WorkflowStep",
         "name": s.name or s.id,
@@ -647,7 +663,7 @@ def _emit_step(s: Step, step_uuid: str, top: int, left: int,
         "status": None,
         "top": str(top),
         "left": str(left),
-        "stepType": _step_type_iri(s.step_type_uuid) if s.step_type_uuid else None,
+        "stepType": _step_type_iri(s.step_type_uuid),
         "group": group_iri,
         "uuid": step_uuid,
     }

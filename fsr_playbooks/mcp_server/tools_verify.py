@@ -85,6 +85,23 @@ CHECK_GROUPS: dict[str, frozenset[str]] = {
     "picklist": frozenset({"picklist_drift"}),
     "param_type": frozenset({"param_type"}),
     "snippet": frozenset({"snippet_sandbox"}),
+    # `bad_value` families, one sub-tag per module/topic (docs/CHECKS.md lists
+    # what each covers). `value` above still silences all of them; these toggle
+    # one family and leave the rest of `bad_value` blocking.
+    "value_yaml": frozenset({"value_yaml"}),
+    "value_settings": frozenset({"value_settings"}),
+    "value_trigger": frozenset({"value_trigger"}),
+    "value_graph": frozenset({"value_graph"}),
+    "value_jinja": frozenset({"value_jinja"}),
+    "value_ref": frozenset({"value_ref"}),
+    "value_connector": frozenset({"value_connector"}),
+    "value_record": frozenset({"value_record"}),
+    "value_step_args": frozenset({"value_step_args"}),
+    "value_picklist": frozenset({"value_picklist"}),
+    "value_lint": frozenset({"value_lint"}),
+    "value_catalog": frozenset({"value_catalog"}),
+    "value_readiness": frozenset({"value_readiness"}),
+    "value_typed_args": frozenset({"value_typed_args"}),
     # Effect inventory nudges (both warnings): a record write built only from
     # literals, and a playbook with no effect step at all.
     "effect": frozenset({"effect_value_unlinked", "no_effect_step"}),
@@ -398,13 +415,24 @@ def _connector_config_status(connector: str) -> tuple[bool, list[str], bool]:
     return (True, names, has_default)
 
 
+def _probe_key(connector: str, op: str, args: dict[str, Any]) -> tuple[str, str, str]:
+    return (connector, op, json.dumps(args, sort_keys=True, default=str))
+
+
 def _live_probe_factory(simulated_inputs: dict | None,
                         cache: dict, latencies: list):
     """Build a probe callback that calls `run_op` for safe ops. Caches
     per (connector, op, sorted-params-hash) so repeat verifies don't
     re-call. Returns None and records latency_ms when probe times out
-    or errors."""
+    or errors.
+
+    The probed result is returned as a typed-walker shape (the step envelope, see
+    `grounded_shapes.step_envelope_from_inferred`). Each call's outcome -- ok with the
+    payload shape, or failed with a reason -- is kept in `cache` under `_probe_key`, so
+    verify can read back what a downstream read was checked against."""
     import time
+
+    from fsr_playbooks.compiler.grounded_shapes import step_envelope_from_inferred
     try:
         from . import tools_execution
     except ImportError:
@@ -413,9 +441,9 @@ def _live_probe_factory(simulated_inputs: dict | None,
     def probe(connector: str, op: str, args: dict[str, Any]):
         if tools_execution is None:
             return None
-        key = (connector, op, json.dumps(args, sort_keys=True, default=str))
+        key = _probe_key(connector, op, args)
         if key in cache:
-            return cache[key]
+            return cache[key]["shape"]
         # `run_op` is the canonical live caller; let it do safety
         # classification internally (we already chose only safety='safe'
         # ops at the walker layer).
@@ -428,18 +456,47 @@ def _live_probe_factory(simulated_inputs: dict | None,
             latencies.append({"connector": connector, "op": op,
                               "ms": int((time.time() - t0) * 1000),
                               "error": "probe_raised"})
+            cache[key] = {"ok": False, "shape": None, "payload": None,
+                          "reason": "probe raised an exception"}
             return None
         latencies.append({"connector": connector, "op": op,
                           "ms": int((time.time() - t0) * 1000)})
         if not isinstance(res, dict) or not res.get("ok"):
+            reason = (res.get("code") or res.get("error") or "not ok") if isinstance(res, dict) else "no result"
+            cache[key] = {"ok": False, "shape": None, "payload": None,
+                          "reason": f"run_op {reason}"}
             return None
-        shape = res.get("output_shape")
-        if shape is None:
+        payload = res.get("output_shape")
+        if payload is None:
+            cache[key] = {"ok": False, "shape": None, "payload": None,
+                          "reason": "run_op returned no output_shape"}
             return None
-        cache[key] = shape
+        shape = step_envelope_from_inferred(payload)
+        cache[key] = {"ok": True, "shape": shape, "payload": payload, "reason": ""}
         return shape
 
     return probe
+
+
+def _probed_outcomes(coll, cache: dict) -> dict[tuple[str, str], dict]:
+    """(playbook name, step key) -> live probe outcome, for each connector step the walker
+    probed. Only ops the op-safety table classes 'safe' were probed, so only those count."""
+    if not cache:
+        return {}
+    from fsr_playbooks.compiler.typed_walker import _connector_op, _jinja_key
+    safety = _op_safety_fn()
+    out: dict[tuple[str, str], dict] = {}
+    for pb in coll.playbooks:
+        for step in pb.steps:
+            if step.type not in {"connector", "connector_op"}:
+                continue
+            connector, op = _connector_op(step)
+            if not connector or not op or safety(connector, op) != "safe":
+                continue
+            outcome = cache.get(_probe_key(connector, op, dict(step.arguments)))
+            if outcome is not None:
+                out[(pb.name, _jinja_key(step))] = outcome
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -655,7 +712,11 @@ def verify_playbook(
     `evidence.suppressed` (never silent) and stop blocking `ready_to_push`;
     `suppressed_count` reports how many. Groups:
       jinja | shape | type | record | op | connector | graph | vars |
-      value (coarse: all `bad_value` -- picklist/literal-type/snippet-ban) |
+      value (coarse: all `bad_value`) | picklist | param_type | snippet |
+      value_yaml | value_settings | value_trigger | value_graph | value_jinja |
+      value_ref | value_connector | value_record | value_step_args |
+      value_picklist | value_lint | value_catalog | value_readiness |
+      value_typed_args (one `bad_value` family each; docs/CHECKS.md) |
       structure (parse/missing-field/unknown-step-type/…)
     Example: `disable_checks=["jinja", "type_mismatch"]`.
 
@@ -811,6 +872,13 @@ def verify_playbook(
     for d in walk.diagnostics:
         bucket = required_fixes if d.severity == "error" else warnings
         bucket.append(d.to_dict())
+    # Reads of a live-probed step that the probe sample cannot settle (probe failed,
+    # or the sample is null/empty where the read goes on). A key the populated sample
+    # lacks is already an error from the walk above.
+    if live_probe:
+        from fsr_playbooks.compiler.jinja_traps import probed_read_findings
+        for pf in probed_read_findings(walk_coll, _probed_outcomes(walk_coll, probe_cache)):
+            warnings.append(pf.to_dict())
     checks_run.append({
         "name": "typed_walk", "ok": not any(d.severity == "error" for d in walk.diagnostics),
         "summary": f"{len(walk.branches)} branch(es); "

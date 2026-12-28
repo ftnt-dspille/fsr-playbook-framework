@@ -402,29 +402,9 @@ CREATE TABLE IF NOT EXISTS api_endpoints (
 CREATE INDEX IF NOT EXISTS idx_api_endpoints_method ON api_endpoints(http_method);
 CREATE INDEX IF NOT EXISTS idx_api_endpoints_service ON api_endpoints(service);
 
-CREATE TABLE IF NOT EXISTS api_endpoint_params (
-    endpoint_id     INTEGER NOT NULL REFERENCES api_endpoints(id) ON DELETE CASCADE,
-    name            TEXT NOT NULL,
-    location        TEXT NOT NULL,           -- 'path' | 'query' | 'body' | 'header'
-    type            TEXT,                    -- 'string' | 'integer' | 'uuid' | 'object' | 'array' | ...
-    required        INTEGER DEFAULT 0,
-    default_value   TEXT,
-    enum_options    TEXT,                    -- JSON array of allowed values when applicable
-    description     TEXT,
-    example         TEXT,
-    PRIMARY KEY (endpoint_id, name, location)
-);
-
--- Sample request/response payloads for an endpoint (filled by the live probe
--- when `tested_pass`, by the doc-parser when `seen`).
-CREATE TABLE IF NOT EXISTS api_endpoint_examples (
-    endpoint_id   INTEGER NOT NULL REFERENCES api_endpoints(id) ON DELETE CASCADE,
-    direction     TEXT NOT NULL,             -- 'request' | 'response'
-    status_code   INTEGER,                    -- response only
-    payload       TEXT NOT NULL,             -- JSON or curl-equivalent body
-    notes         TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_api_examples ON api_endpoint_examples(endpoint_id);
+-- api_endpoint_params and api_endpoint_examples are no longer created: nothing
+-- wrote the first and nothing read either, and the second held raw payloads no
+-- check reads. Catalogs built before this change keep the tables (never dropped).
 
 -- ---------- Playbook inventory (pb_examples) ----------
 CREATE TABLE IF NOT EXISTS playbooks_seen (

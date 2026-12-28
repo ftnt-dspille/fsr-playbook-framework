@@ -71,6 +71,10 @@ playbooks:
     steps:
       - name: Start
         type: start
+        next: Seed
+      - name: Seed
+        type: set_variable
+        vars: {events_found: "{{ 2 * 3 }}"}
         next: Route
       - name: Route
         type: decision

@@ -53,7 +53,7 @@ def _rewrite_string(text: str, keys: dict[str, str], step_id: str,
         if fixed not in keys or not _IDENT_RE.fullmatch(fixed):
             return m.group(0)  # not a step here -- the validator reports it
         fixes.append(CompileError(
-            code=ErrorCode.BAD_VALUE, severity="warning",
+            code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
             message=(f"rewrote `{m.group(0)}` → `vars.steps.{fixed}`: FSR exposes a "
                      f"step's output under its dotted underscored name; the bracket "
                      f"lookup on the raw key renders empty at runtime"),

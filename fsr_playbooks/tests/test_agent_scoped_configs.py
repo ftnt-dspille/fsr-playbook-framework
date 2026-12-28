@@ -157,3 +157,59 @@ def test_agent_id_passes_when_agents_are_not_warmed(db):
     conn.close()
     res = compile_yaml(_yaml(AD_STEP.format(extra=f"    on_remote: {AGENT}\n")), db)
     assert _step(res, "Lookup")["agent"] == AGENT
+
+
+# --- empty config, connector configured only on agents (Mantis 1380787) ------------------
+# FortiSOAR's default lookup never looks at agents: an empty config on a connector whose only
+# configuration (marked default) is on an Access Node fails INTEGRATION-12, while naming it
+# works. Compile picks the agent's default when exactly one agent holds the connector.
+
+AD_EMPTY = AD_STEP.replace("    config: Lab AD\n", "    config: ''\n")
+
+
+def _warns(res, needle):
+    return [e for e in res.errors if e.severity == "warning" and needle in e.message]
+
+
+def test_empty_config_on_agent_only_connector_runs_on_that_agent(db):
+    res = compile_yaml(_yaml(AD_EMPTY.format(extra="")), db)
+    assert res.ok, [e.message for e in res.errors if e.severity != "warning"]
+    a = _step(res, "Lookup")
+    assert a["agent"] == AGENT
+    assert a["config"] == "11111111-1111-1111-1111-111111111111"
+    assert _warns(res, "1380787")
+
+
+def test_omitted_config_on_agent_only_connector_runs_on_that_agent(db):
+    res = compile_yaml(_yaml(AD_STEP.replace("    config: Lab AD\n", "").format(extra="")), db)
+    assert res.ok, [e.message for e in res.errors if e.severity != "warning"]
+    assert _step(res, "Lookup")["agent"] == AGENT
+
+
+def test_empty_config_with_a_hub_config_stays_on_the_hub(db):
+    conn = sqlite3.connect(db)
+    conn.execute("INSERT INTO connector_configs (connector, config_name, config_id, is_default, "
+                 "agent_id) VALUES ('activedirectory', 'Hub AD', "
+                 "'44444444-4444-4444-4444-444444444444', 1, '')")
+    conn.commit()
+    conn.close()
+    res = compile_yaml(_yaml(AD_EMPTY.format(extra="")), db)
+    assert res.ok, [e.message for e in res.errors if e.severity != "warning"]
+    a = _step(res, "Lookup")
+    assert not a.get("agent")
+    assert a["config"] == "44444444-4444-4444-4444-444444444444"
+    assert not _warns(res, "1380787")
+
+
+def test_empty_config_on_several_agents_is_an_error(db):
+    other = "b" * 32
+    conn = sqlite3.connect(db)
+    conn.execute("INSERT INTO connector_configs (connector, config_name, config_id, is_default, "
+                 "agent_id) VALUES ('activedirectory', 'AD 2', "
+                 "'33333333-3333-3333-3333-333333333333', 1, ?)", (other,))
+    conn.execute("INSERT INTO agents (name, agent_id, is_self) VALUES ('agent-2', ?, 0)", (other,))
+    conn.commit()
+    conn.close()
+    res = compile_yaml(_yaml(AD_EMPTY.format(extra="")), db)
+    errs = [e for e in res.errors if e.severity == "error" and "1380787" in e.message]
+    assert errs and "on_remote" in (errs[0].suggestion or "")

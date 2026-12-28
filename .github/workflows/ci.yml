@@ -77,7 +77,9 @@ jobs:
           uv pip install pyyaml "ruamel.yaml" jinja2 openai anthropic "mcp>=1.0" \
                          httpx pytest requests-mock anyio python-dotenv
           # The same mypy the ratchet baseline was measured on (uv.lock).
-          uv pip install mypy==2.1.0
+          # rpds-py 2026.12.2 ships stubs that mypy rejects at python_version 3.10.
+          # Type-check tooling only; the package itself does not limit it.
+          uv pip install mypy==2.1.0 'rpds-py<2026.12'
           uv pip install --no-deps -e packaging/fsr_playbooks
       - name: Run tests
         # Call the venv interpreter directly -- deterministic, avoids uv trying

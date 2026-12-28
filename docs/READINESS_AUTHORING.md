@@ -46,6 +46,8 @@ that collection.
 | `system_setting` | a FortiSOAR system setting has a value | TAXII server on: `setting: taxii, path: status.enabled, equals: true` |
 | `record_exists` | a record the use case needs is there, or at least `min` of them | a dataset by name; `module: ztpf_managers, min: 1` |
 | `setting_changed` | an operator replaced a shipped example value | `setting: soc_admin_emails, not: [soc@example.com]` |
+| `global_variable` | a global variable the playbooks read is filled in, or holds a status a setup playbook wrote | `name: FMG_Name, not: ["<name>"]`, or `name: Demo_Status, starts: READY` |
+| `role_permission` | a role can work the module the playbooks use | `role: Full App Permissions, module: alerts, grants: [read, update]` |
 | `connector_action` | something outside FortiSOAR exists, read through a connector | FortiSASE host group: `fortinet-fortisase` / `generic_api_call` with `params: {method: GET, endpoint: ...}` |
 | `manual` | anything you cannot read from the box (a FortiGate policy, a person's sign-off) | `label: FortiGate deny policy uses the feed` |
 
@@ -59,6 +61,12 @@ each field (AND). Leave `where` out to count every record. A `min` above 1 shows
 
 `setting_changed` can only name a Configuration var of the collection: a
 `settings:` entry, or a var of a `Configuration` step.
+
+## Several use cases in one collection
+
+Declare `useCases` when people may want only part of a pack. The wizard then opens on a card per use case, and turning
+one on switches on its playbooks and schedules. Tag checks and connectors with `useCase` so people are asked only for
+what they chose; an untagged one always counts. Fields: [READINESS_SCHEMA.md](READINESS_SCHEMA.md#usecases).
 
 ## Order and the wizard
 
@@ -131,5 +139,5 @@ playbooks:
       - {name: Done, type: end}
 ```
 
-The authoring example in [READINESS_SCHEMA.md](READINESS_SCHEMA.md) uses all five
+The authoring example in [READINESS_SCHEMA.md](READINESS_SCHEMA.md) uses five of the
 kinds, with `group:` to put the FortiGate ticks under FortiGate.

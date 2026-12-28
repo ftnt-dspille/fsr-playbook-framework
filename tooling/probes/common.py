@@ -164,7 +164,7 @@ PROBE_TABLES: dict[str, tuple[str, ...]] = {
     "probe_jinja": ("jinja_macros", "jinja_context_vars"),
     # 'probe_jinja' is the live name; alias retained for any old refs.
     "probe_playbook_patterns": ("recipes", "playbooks_seen"),
-    "probe_api_endpoints": ("api_endpoints", "api_endpoint_params", "api_endpoint_examples"),
+    "probe_api_endpoints": ("api_endpoints",),
     "probe_playbooks": ("step_types", "step_examples", "playbooks_seen", "recipes"),
     "probe_jinja_backend": ("jinja_globals", "jinja_tests"),
     "probe_step_handlers": ("step_handlers",),

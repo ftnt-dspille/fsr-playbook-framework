@@ -193,10 +193,14 @@ class Readiness:
     ``connectors`` is None for ``connectors: auto`` (derived from the playbooks'
     connector steps at compile time), else the explicit list (``none`` is []).
     ``checks`` are the normalized authored check mappings, in authored order.
+    ``use_cases`` are the entries the setup wizard offers; ``connector_tags`` maps a
+    connector name to the use case id (or ids) it belongs to.
     See ``compiler/readiness.py`` for the wire shape (``_readiness``).
     """
     connectors: list[str] | None = None
     checks: list[dict[str, Any]] = field(default_factory=list)
+    use_cases: list[dict[str, Any]] = field(default_factory=list)
+    connector_tags: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

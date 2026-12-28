@@ -81,7 +81,7 @@ def expand_set_variable(
     for i, item in enumerate(args["arg_list"]):
         if not isinstance(item, dict) or "name" not in item:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message="arg_list entries must be {name, value} mappings",
                 path=f"{apath}.arg_list[{i}]",
             ))

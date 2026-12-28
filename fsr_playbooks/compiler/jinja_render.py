@@ -114,10 +114,17 @@ def find_undefined_bare_names(
     if extra_known:
         known = known | extra_known
     local = _collect_local_names(ast)
+    # Jinja binds `loop` (loop.index0, loop.first...) inside a for block only;
+    # outside one it is genuinely undefined, so scope it by node identity.
+    in_for = {id(n) for f in ast.find_all(nodes.For)
+              for part in (*f.body, *f.else_)
+              for n in (part, *part.find_all(nodes.Name))}
     result: list[tuple[str, int]] = []
     seen: set[str] = set()
     for node in ast.find_all(nodes.Name):
         if node.ctx != "load":
+            continue
+        if node.name == "loop" and id(node) in in_for:
             continue
         if node.name in known or node.name in local or node.name in seen:
             continue

@@ -68,6 +68,7 @@ def add_warning(
         code=code,
         message=message,
         path=full,
+        check="value_typed_args" if code is ErrorCode.BAD_VALUE else None,
         near=near,
         suggestion=suggestion,
         severity="warning",

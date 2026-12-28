@@ -9,6 +9,7 @@ import yaml
 from fsr_playbooks._db import default_db_path
 from fsr_playbooks.compiler import compile_yaml
 from fsr_playbooks.compiler import rulesets as rs
+from fsr_playbooks.compiler.catalog_warmth import is_unwarmed_notice
 from fsr_playbooks.ingestion_template import IngestionSpec, render_ingestion_yaml
 
 
@@ -29,7 +30,7 @@ def _compile(spec):
 def test_compiles_without_diagnostics_or_ruleset_issues(module):
     res = _compile(_spec(module=module))
     assert [e for e in res.errors if e.severity == "error"] == []
-    assert not getattr(res, "warnings", [])
+    assert not [w for w in res.warnings if not is_unwarmed_notice(w)]
     doc = res.fsr_json
     assert rs.detect_rulesets(doc) == ["data-ingest"]
     assert rs.validate(doc, ["data-ingest"]) == []
@@ -113,7 +114,7 @@ _VARIANTS = {
 @pytest.mark.parametrize("name", sorted(_VARIANTS))
 def test_variants_compile_clean(name):
     res = _compile(_spec(**_VARIANTS[name]))
-    assert not getattr(res, "warnings", [])
+    assert not [w for w in res.warnings if not is_unwarmed_notice(w)]
     assert rs.validate(res.fsr_json, ["data-ingest"]) == []
 
 
@@ -334,3 +335,65 @@ def test_enrichment_passthrough_when_nothing_set():
 def test_rejects_bad_enrichment_spec(kw):
     with pytest.raises(ValueError):
         _spec(**kw)
+
+
+def test_sync_absent_by_default():
+    doc = yaml.safe_load(render_ingestion_yaml(_spec()))
+    assert all(not p["name"].endswith("> Sync") for p in doc["playbooks"])
+    assert "sync" not in doc["exported_tags"]
+
+
+def test_sync_wires_a_recordless_schedule_playbook():
+    steps = [
+        {"name": "Get Records", "type": "find_record", "module": "alerts",
+         "filters": [{"field": "source", "operator": "eq", "value": "Acme EDR"}],
+         "next": "Apply"},
+        {"name": "Apply", "type": "update_record", "module": "alerts",
+         "record": "{{ vars.steps.Get_Records[0]['@id'] }}", "next": "DONE"},
+        {"name": "DONE", "type": "set_variable", "vars": {"summary": "done"}},
+    ]
+    doc = yaml.safe_load(render_ingestion_yaml(_spec(sync_steps=steps,
+                                                     sync_description="Keeps the records current.")))
+    names = [p["name"] for p in doc["playbooks"]]
+    assert names == [">> Acme EDR > Init Macros", "> Acme EDR > Fetch", "Acme EDR > Ingest",
+                     "> Acme EDR > Sync"]
+    assert "sync" in doc["exported_tags"]
+    sync = doc["playbooks"][3]
+    assert sync["tags"] == ["acme-edr", "sync", "dataingestion"]
+    assert sync["is_active"] is True
+    # recordless Start: a schedule fires the playbook, not an analyst and not
+    # a record; the author owns every step after it, including the terminal
+    assert sync["steps"][0] == {"name": "Start", "type": "start", "requires_record": False,
+                                "comment": sync["steps"][0]["comment"],
+                                "next": "Get Records"}
+    assert [s["name"] for s in sync["steps"]] == ["Start", "Get Records", "Apply", "DONE"]
+    assert "next" not in sync["steps"][3] or sync["steps"][3]["next"] is None, \
+        "the author's terminal step stays terminal"
+    # and the whole collection still compiles clean under the data-ingest ruleset
+    res = _compile(_spec(sync_steps=steps, sync_description="Keeps the records current."))
+    assert rs.detect_rulesets(res.fsr_json) == ["data-ingest"]
+    assert rs.validate(res.fsr_json, ["data-ingest"]) == []
+
+
+@pytest.mark.parametrize("kw", [
+    {"sync_steps": [{"type": "set_variable"}]},            # no name
+    {"sync_steps": [{"name": "Start"}]},                   # template's own step
+    {"sync_steps": [{"name": "A"}, {"name": "A"}]},        # duplicate names
+    {"sync_description": "without steps"},                 # description needs steps
+    {"sync_steps": ["nope"]},                              # not a dict
+])
+def test_rejects_bad_sync_spec(kw):
+    with pytest.raises(ValueError):
+        _spec(**kw)
+
+
+def test_blank_cap_falls_back_to_the_spec_default():
+    """The wizard sends an unedited optional field as ''; the cap must not read as 0."""
+    text = render_ingestion_yaml(_spec(max_items=300, fetch_connector="acme-edr", fetch_operation="get",
+                                       fetch_params={"limit": "{{ vars.max_items }}"}))
+    assert "(vars.max_items | int) or 300" in text
+    fetch = next(p for p in yaml.safe_load(text)["playbooks"] if p["name"] == "> Acme EDR > Fetch")
+    over = [c["when"] for s in fetch["steps"] for c in s.get("conditions", []) if c.get("display") == "Over Cap"]
+    assert over and "(vars.record_cap | int)" in over[0]   # parsed: the dumped YAML may wrap the line
+    assert "{{ vars.record_cap }}" in text             # Fetch's own params read it too
+    assert "vars.max_items }}" not in text.replace("(vars.max_items | int) or 300 }}", "")

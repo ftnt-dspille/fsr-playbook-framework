@@ -125,7 +125,7 @@ def _rewrite_query_filter_ops(
         if changed:
             f["value"] = value
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE, severity="warning",
+            code=ErrorCode.BAD_VALUE, check="value_record", severity="warning",
             message=(f"operator {orig!r} has no scalar FSR equivalent "
                      f"-- compiling to {op!r} with a {wrap}-wrapped "
                      f"`%` pattern (SQL LIKE)"),
@@ -224,7 +224,7 @@ def _complete_trigger_input_variables(
     """
     if not isinstance(input_vars, list):
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_step_args",
             message="inputVariables must be a list of inputs, each `{name: ...}`",
             path=path,
         ))
@@ -235,7 +235,7 @@ def _complete_trigger_input_variables(
             iv = {"name": iv}
         if not isinstance(iv, dict) or not isinstance(iv.get("name"), str) or not iv["name"]:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=(f"inputVariables[{i}] has no `name:` -- every input needs one; "
                          "it is the key the playbook reads as vars.input.params.<name>"),
                 path=f"{path}[{i}]",
@@ -250,7 +250,7 @@ def _complete_trigger_input_variables(
             _fnear = difflib.get_close_matches(
                 str(form), sorted(_TRIGGER_INPUT_SHAPES), n=1, cutoff=0.6)
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 severity="warning",
                 message=(f"inputVariables[{i}] ({iv['name']!r}): formType {form!r} is not one "
                          "the Execute dialog is known to draw; the field may not appear"),
@@ -625,7 +625,7 @@ class NormalizerMixin:
             raw_inputs = a.pop("inputs")
             if "inputVariables" in a:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=("a start step takes `inputs:` (friendly) or "
                              "`inputVariables:` (raw), not both"),
                     path=f"{path}.arguments",
@@ -647,7 +647,7 @@ class NormalizerMixin:
         _dupes = sorted({n for n in _iv_names if _iv_names.count(n) > 1})
         if _dupes:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 severity="warning",
                 message=(
                     f"inputVariables declares {_dupes} more than once -- "
@@ -980,7 +980,7 @@ class NormalizerMixin:
                 # problem: the step compiles green, runs green, and quietly
                 # loses every tag that was already on the record.
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     severity="warning",
                     message=(
                         "`field_operations:` has no effect on 8.0 -- a "
@@ -996,7 +996,7 @@ class NormalizerMixin:
                 ))
             else:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=("`field_operations:` must be a mapping of "
                              "field name → Append|Overwrite"),
                     path=f"{path}.field_operations",
@@ -1008,7 +1008,7 @@ class NormalizerMixin:
         if "tags_operation" in a and "tagsOperation" not in a:
             a["tagsOperation"] = a.pop("tags_operation")
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 severity="warning",
                 message=(
                     "`tags_operation:` has no effect on 8.0 -- the tag list is "
@@ -1047,7 +1047,7 @@ class NormalizerMixin:
                     res.setdefault(wire, val)
             else:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=(f"`{friendly}:` must be a mapping of relationship "
                              f"name -> list of record uuids/IRIs to "
                              + ("attach" if friendly == "link" else "detach")),
@@ -1076,7 +1076,7 @@ class NormalizerMixin:
         # every one of the 1342 update steps in the reference corpus sets it.
         if step.type == "update_record" and not a.get("collection"):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 message="update_record has no `record:` -- it has nothing to write to",
                 path=f"{path}.arguments.record",
                 suggestion=("set the IRI, e.g. `record: \"{{ vars.input.records[0]['@id'] }}\"` "
@@ -1108,7 +1108,7 @@ class NormalizerMixin:
                 missing = [c for c in unique if c not in resource]
                 if missing:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_record",
                         severity="warning",
                         message=(
                             f"upsert on `{module}` does not set "
@@ -1200,7 +1200,7 @@ class NormalizerMixin:
                         and isinstance(fval, (int, float)) and not isinstance(fval, bool)
                         and module_schema.is_datetime_field(self.conn, date_module, f.get("field"))):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_record",
                         message=(f"find_record filter on date field {f.get('field')!r} sets "
                                  f"type: primitive with the number {fval!r} -- /api/query answers "
                                  f"400 for a primitive date filter (live: Internal Server Error)"),
@@ -1222,7 +1222,7 @@ class NormalizerMixin:
                 if (f.get("operator") and f.get("op")
                         and str(f["operator"]).lower() != str(f["op"]).lower()):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_record",
                         message=(f"filter on {f.get('field')!r} sets both "
                                  f"operator: {f['operator']!r} and op: "
                                  f"{f['op']!r}"),
@@ -1281,7 +1281,7 @@ class NormalizerMixin:
                     f"$fsr_max_relation_count={_mrc}"
             if "$relationships=true" not in str(a.get("module", "")):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     severity="warning",
                     message=(
                         "`max_relations:` caps expanded relationships but "
@@ -1519,7 +1519,7 @@ class NormalizerMixin:
         """
         if not isinstance(raw, list):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message="`inputs:` must be a list of input mappings",
                 path=f"{path}.arguments.inputs",
             ))
@@ -1530,7 +1530,7 @@ class NormalizerMixin:
             ipath = f"{path}.arguments.inputs[{i}]"
             if not isinstance(item, dict):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_step_args",
                     message="each `inputs[]` entry must be a mapping",
                     path=ipath,
                 ))
@@ -1579,7 +1579,7 @@ class NormalizerMixin:
                     f"got {kind!r}"
                 )
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_step_args",
                     message=msg,
                     path=f"{ipath}.kind",
                     suggestion=(f"did you mean {guess!r}?"
@@ -1598,7 +1598,7 @@ class NormalizerMixin:
                 )
                 if hint:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         message=(f"input field {name!r} looks like a {hint!r} "
                                  f"value but kind is 'text' -- switch to "
                                  f"kind: {hint} so FSR validates the format"),
@@ -1669,7 +1669,7 @@ class NormalizerMixin:
                 if (isinstance(opts, str) and "{{" in opts
                         and "tojson" not in opts and "to_json" not in opts):
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         message=("`options:` jinja must resolve to JSON for the "
                                  "dynamicList widget (it JSON.parses options); "
                                  "pipe the source list through `| tojson`, else "
@@ -1740,7 +1740,7 @@ class NormalizerMixin:
                         sorted(d for d in declared if isinstance(d, str)),
                         n=1, cutoff=0.6)
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         severity="warning",
                         message=(f"visible_when on {fname!r} reads {ref!r}, which "
                                  "is not an input of this form -- the field "
@@ -1781,7 +1781,7 @@ class NormalizerMixin:
             conds = spec
         else:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 message="visible_when must be a mapping or a list of mappings",
                 path=vpath,
                 suggestion="visible_when: {field: scenario, eq: Specify}",
@@ -1789,7 +1789,7 @@ class NormalizerMixin:
             return None
         if logic not in ("AND", "OR"):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 message=f"visible_when logic must be AND or OR; got {logic!r}",
                 path=f"{vpath}.logic",
             ))
@@ -1830,7 +1830,7 @@ class NormalizerMixin:
                     str(ops[0]), list(_VISIBLE_WHEN_OPS), n=1, cutoff=0.6)
                     if len(ops) == 1 else [])
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=(f"visible_when condition on {cond['field']!r} needs exactly "
                              f"one operator key: {', '.join(_VISIBLE_WHEN_OPS)}"
                              + (f" (did you mean {_onear[0]!r}?)" if _onear else "")),
@@ -1843,7 +1843,7 @@ class NormalizerMixin:
             if op == "isnull":
                 if value is not True:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_record",
                         message="visible_when `isnull:` takes `true` (the field is empty)",
                         path=cpath,
                     ))
@@ -1851,7 +1851,7 @@ class NormalizerMixin:
                 value = None
             elif op in _VISIBLE_WHEN_LIST_OPS and not isinstance(value, list):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_record",
                     message=f"visible_when `{op}:` needs a list of values",
                     path=cpath,
                     suggestion=f"{op}: [A, B]",
@@ -1920,7 +1920,7 @@ class NormalizerMixin:
                 iri, name = (item, None) if item.startswith("/api/") else (None, item)
             else:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_step_args",
                     message=(f"assignedToTeam entry must be a team name, a team "
                              f"IRI, or {{iri, teamname}} (got {type(item).__name__})"),
                     path=path,
@@ -1938,7 +1938,7 @@ class NormalizerMixin:
                     # exists only on the target box is a legitimate authoring
                     # choice, and warmup is not always available offline.
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         message=(f"team IRI {iri!r} has no name in the `teams` "
                                  f"reference table -- the editor's Team picker "
                                  f"will render blank. Run warmup against the "
@@ -1949,7 +1949,7 @@ class NormalizerMixin:
             elif name and not iri:
                 if n == 0:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         message=(f"assigned team {name!r} can't be resolved -- the "
                                  f"`teams` reference table is unsynced. Run warmup "
                                  f"against the target SOAR, or use the team IRI "
@@ -1967,7 +1967,7 @@ class NormalizerMixin:
                         "SELECT name FROM teams").fetchall()]
                     sug = difflib.get_close_matches(name, candidates, n=1, cutoff=0.5)
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         message=(f"unknown assigned team {name!r}; valid: "
                                  f"{', '.join(sorted(candidates))}"),
                         path=path,
@@ -2015,7 +2015,7 @@ class NormalizerMixin:
         raw_input = a.get("input")
         if raw_input is not None and not isinstance(raw_input, dict):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=(
                     f"manual_input.arguments.input must be a mapping "
                     f"(got {type(raw_input).__name__}); FSR will crash with "
@@ -2070,7 +2070,7 @@ class NormalizerMixin:
         # makes it impossible to hoist safely.
         if "type" in a:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=(
                     "manual_input: `type:` is not settable -- the "
                     "compiler infers InputBased when `inputs:` is "
@@ -2254,7 +2254,7 @@ class NormalizerMixin:
         record = a.get("record")
         if is_linked and not record:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=("manual_input: isRecordLinked=true requires a "
                          "non-empty `record:` (the record IRI to attach "
                          "the prompt to)"),
@@ -2263,7 +2263,7 @@ class NormalizerMixin:
             ))
         if not is_linked and record:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=("manual_input: `record:` is set but "
                          "isRecordLinked=false; FSR ignores `record` "
                          "in Record-Independent mode"),
@@ -2279,7 +2279,7 @@ class NormalizerMixin:
         bad_ext = [k for k in self._MI_EXTERNAL_KEYS if a.get(k)]
         if not is_external and bad_ext:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=(
                     f"manual_input: external-distribution key(s) "
                     f"{', '.join(repr(k) for k in bad_ext)} are set, but "
@@ -2295,7 +2295,7 @@ class NormalizerMixin:
         if is_external and not (a.get("external_channel_list") or
                                  a.get("inline_channel_list")):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=("manual_input: external-mode prompt has no "
                          "delivery channels (external_channel_list and "
                          "inline_channel_list both empty); recipients "
@@ -2317,7 +2317,7 @@ class NormalizerMixin:
                      if v not in (None, [], False, "")]
         if is_assigned and len(populated) != 1:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=(
                     f"manual_input: owner_detail.isAssigned=true requires "
                     f"exactly one of assignedToPerson/Team/Record/Field "
@@ -2327,7 +2327,7 @@ class NormalizerMixin:
             ))
         if not is_assigned and populated:
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=(
                     f"manual_input: owner_detail.isAssigned=false but "
                     f"{', '.join(populated)} populated; either set "
@@ -2472,7 +2472,7 @@ class NormalizerMixin:
             # start (no `module:`) has no form to draw, so the inputs would be
             # dropped silently; say so instead.
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message=("`inputs:` on a start step needs `module:` -- without a "
                          "module the step is the designer-only Run button, which "
                          "draws no input form"),
@@ -2565,7 +2565,7 @@ class NormalizerMixin:
         raw_tags = msg.get("tags") or []
         if not isinstance(raw_tags, list):
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_step_args",
                 message="set_variable.message.tags must be a list",
                 path=f"{mpath}.tags",
             ))
@@ -2598,7 +2598,7 @@ class NormalizerMixin:
             else:
                 if known_tags:
                     errors.append(CompileError(
-                        code=ErrorCode.BAD_VALUE,
+                        code=ErrorCode.BAD_VALUE, check="value_step_args",
                         message=(
                             f"set_variable.message.tags: tag {t!r} not "
                             "found on the FSR instance; it will be "
@@ -2643,7 +2643,7 @@ class NormalizerMixin:
                 msg_type = default_iri
                 known = ", ".join(live_options) if live_options else "Comment"
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_step_args",
                     message=(f"set_variable.message.type {msg_type_raw!r} is "
                              f"not a known Comment Type value ({known}) "
                              "or an IRI; defaulting to Comment"),
@@ -2826,7 +2826,7 @@ class NormalizerMixin:
             # since that case has no missing root to report.
             conds = ", ".join(f"{parent}={cond!r}" for parent, cond in entries)
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 message=(
                     f"param {p_name!r} on {connector}.{operation} is only "
                     f"valid when {conds}; FSR silently ignores the value "
@@ -2868,7 +2868,7 @@ class NormalizerMixin:
             # operation_param_rules already guards against false positives
             # (empty-string parent/condition coercion in catalog.py:324-326).
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_record",
                 message=(
                     f"param-set conflict on {connector}.{operation}: "
                     f"{chosen_str} is incompatible with provided "

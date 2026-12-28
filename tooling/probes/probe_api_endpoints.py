@@ -1,4 +1,4 @@
-"""probe_api_endpoints -- populate api_endpoints / api_endpoint_params.
+"""probe_api_endpoints -- populate api_endpoints.
 
 Live source (preferred):
     GET /api/3/  -- Hydra root. API Platform returns a hydra:Collection whose
@@ -189,9 +189,9 @@ def _live_hydra(conn: sqlite3.Connection) -> tuple[int, list[str]]:
                 status="seen",
             )
 
-    # Stash the raw root payload as a request example on '/api/3/' itself for
-    # debugging / future re-parsers.
-    root_id = _upsert_endpoint(
+    # The raw root payload is not stored: no check or tool reads api_endpoint_examples,
+    # so the probe keeps only the endpoint rows and the verification it earns.
+    _upsert_endpoint(
         conn,
         path_pattern="/api/3/",
         http_method="GET",
@@ -199,11 +199,6 @@ def _live_hydra(conn: sqlite3.Connection) -> tuple[int, list[str]]:
         source="hydra_root",
         summary="Hydra root -- enumerates exposed /api/3/{plural} collections.",
         response_kind="hydra_collection",
-    )
-    conn.execute(
-        "INSERT INTO api_endpoint_examples (endpoint_id, direction, status_code, payload, notes) "
-        "VALUES (?, 'response', 200, ?, ?)",
-        (root_id, json.dumps(root)[:50_000], "captured by probe_api_endpoints"),
     )
     record_verification(
         conn,

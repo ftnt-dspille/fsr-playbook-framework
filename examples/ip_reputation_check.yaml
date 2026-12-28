@@ -89,4 +89,4 @@ playbooks:
         module: alerts
         record: "{{ vars.input.records[0]['@id'] }}"
         fields:
-          severity: "{{ vars.new_severity | picklist('severity') }}"
+          severity: "{{ 'Severity' | picklist(vars.new_severity) }}"

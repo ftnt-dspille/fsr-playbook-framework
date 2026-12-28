@@ -174,7 +174,7 @@ class ArgValidator:
             inp = provided.get("input")
             if inp is not None and not isinstance(inp, dict):
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_catalog",
                     message=(
                         f"manual_input.arguments.input must be a mapping "
                         f"(got {type(inp).__name__}); FSR will crash with "

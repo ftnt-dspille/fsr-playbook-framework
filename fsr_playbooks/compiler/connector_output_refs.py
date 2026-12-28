@@ -225,7 +225,7 @@ def _rewrite_string(text, step, steps_map, cache, db_path, conn, fixes) -> str:
         # error that consists of not matching the anchor.
         def _prefix_sub(mobj):
             fixes.append(CompileError(
-                code=ErrorCode.BAD_VALUE, severity="warning",
+                code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                 message=(f"rewrote `steps.{sname}` → `vars.steps.{sname}`: "
                          f"step output is exposed under `vars`, so a bare "
                          f"`steps.` reference renders empty at runtime"),
@@ -245,7 +245,7 @@ def _rewrite_string(text, step, steps_map, cache, db_path, conn, fixes) -> str:
             if subkeys and len(subkeys) == 1:
                 field = next(iter(subkeys))
                 fixes.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"rewrote `vars.steps.{sname}.{mobj.group(1)}` → "
                              f"`vars.steps.{sname}.data.{field}`: a connector "
                              f"result is an envelope, the op's output is under "
@@ -272,7 +272,7 @@ def _rewrite_string(text, step, steps_map, cache, db_path, conn, fixes) -> str:
                        "connector result is an envelope, "
                        "op output fields are under `.data`")
                 fixes.append(CompileError(
-                    code=ErrorCode.BAD_VALUE, severity="warning",
+                    code=ErrorCode.BAD_VALUE, check="value_ref", severity="warning",
                     message=(f"rewrote `vars.steps.{sname}.{first}` → "
                              f"`vars.steps.{sname}.data.{first}`: {src}"),
                     path=f"{step.id}",

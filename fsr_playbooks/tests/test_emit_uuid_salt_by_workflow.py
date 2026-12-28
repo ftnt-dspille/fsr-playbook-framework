@@ -8,8 +8,13 @@ A fresh build has no uuid and must keep its name-seeded output.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from fsr_playbooks.compiler import parse_yaml
 from fsr_playbooks.compiler.emitter import emit
+from fsr_playbooks.compiler.pipeline import resolve_step_types
+
+DB = Path(__file__).resolve().parents[1] / "_data" / "fsr_reference.db"
 
 
 def _doc(pb_uuid: str | None) -> str:
@@ -30,6 +35,7 @@ def _doc(pb_uuid: str | None) -> str:
 def _wf(yaml_text: str) -> dict:
     coll, errs = parse_yaml(yaml_text)
     assert coll is not None, errs
+    resolve_step_types(coll, DB)  # emit refuses unbound steps; bind them like a compile does
     return emit(coll)["data"][0]["workflows"][0]
 
 

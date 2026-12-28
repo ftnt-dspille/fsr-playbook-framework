@@ -91,7 +91,7 @@ class Resolver(
         sug = difflib.get_close_matches(pb.priority, candidates, n=1, cutoff=0.5)
         valid = ", ".join(sorted(candidates)) or "(none synced -- run the modules probe)"
         errors.append(CompileError(
-            code=ErrorCode.BAD_VALUE,
+            code=ErrorCode.BAD_VALUE, check="value_catalog",
             message=(f"unknown priority {pb.priority!r}; valid: {valid} -- "
                      "leaving priority unset"),
             path=f"{path}.priority",
@@ -128,7 +128,7 @@ class Resolver(
                 continue
             if n == 0:
                 errors.append(CompileError(
-                    code=ErrorCode.BAD_VALUE,
+                    code=ErrorCode.BAD_VALUE, check="value_catalog",
                     message=(f"owner team {owner!r} can't be resolved -- the "
                              f"`teams` reference table is unsynced. Run warmup "
                              f"against the target SOAR, or use the team IRI "
@@ -146,7 +146,7 @@ class Resolver(
                 "SELECT name FROM teams").fetchall()]
             sug = difflib.get_close_matches(owner, candidates, n=1, cutoff=0.5)
             errors.append(CompileError(
-                code=ErrorCode.BAD_VALUE,
+                code=ErrorCode.BAD_VALUE, check="value_catalog",
                 message=(f"unknown owner team {owner!r}; valid: "
                          f"{', '.join(sorted(candidates))}"),
                 path=f"{path}.owners",
