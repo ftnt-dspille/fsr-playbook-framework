@@ -1542,6 +1542,10 @@ class NormalizerMixin:
                 continue
             name = item.get("name")
             kind = item.get("kind") or item.get("type")
+            if not kind:
+                # Same default the trigger inputVariables path applies: an input
+                # with no kind is a plain text field. Unknown kinds still error.
+                kind = "text"
             if not name:
                 errors.append(CompileError(
                     code=ErrorCode.MISSING_FIELD,
@@ -1549,7 +1553,7 @@ class NormalizerMixin:
                     path=f"{ipath}.name",
                 ))
                 continue
-            if not kind or kind not in self._INPUT_FIELD_KINDS:
+            if kind not in self._INPUT_FIELD_KINDS:
                 # Common aliases the agent reaches for first; mapped to
                 # the canonical kind. Catches the most frequent typos
                 # before falling through to difflib.

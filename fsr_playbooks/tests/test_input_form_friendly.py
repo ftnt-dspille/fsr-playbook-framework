@@ -189,6 +189,18 @@ def test_unknown_kind_is_an_error_with_a_suggestion():
     assert any("`inputs[].kind` must be one of" in e.message for e in r.errors)
 
 
+def test_missing_kind_defaults_to_text_like_trigger_inputs():
+    # A plain input with no kind is a text field, the same default the trigger
+    # inputVariables path applies (the documented {name: x} shorthand used to be
+    # rejected for `inputs:` while it worked for start-step inputs).
+    iv = _form("          - {name: note}\n")["note"]
+    assert iv["formType"] == "text" and iv["dataType"] == "text"
+    assert iv["requiredCondition"] == "notrequired"
+    # A defaulted text field whose name clearly wants a stricter kind still gets the hint.
+    r = _compile(_start("        inputs:\n          - {name: source_ip_address}\n"))
+    assert any("source_ip_address" in e.message and "ipv4" in e.message for e in r.errors)
+
+
 # --- visible_when: ------------------------------------------------------------
 
 def test_visible_when_single_condition_compiles_to_a_visibility_query():

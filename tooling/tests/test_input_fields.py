@@ -187,12 +187,14 @@ def test_missing_name_is_error(db_path):
     assert "name" in e.message
 
 
-def test_missing_kind_is_error(db_path):
+def test_missing_kind_defaults_to_text(db_path):
+    # Same default as the trigger inputVariables path: no kind means a plain
+    # text field. (Was an error before; the documented {name: x} shorthand
+    # follows the trigger behavior now.)
     errs = _err(_yaml_with_inputs(
         "            - {name: foo, label: Foo}\n"
     ), db_path)
-    e = next(e for e in errs if e.code is ErrorCode.BAD_VALUE)
-    assert "kind" in e.message
+    assert not any(e.code is ErrorCode.BAD_VALUE and "kind" in e.message for e in errs)
 
 
 def test_unknown_kind_is_error(db_path):
